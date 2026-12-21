@@ -369,3 +369,14 @@ Desde a [spec 138](../.ai/specs/138-backup-with-files.md), exportar com fotos da
 
 O formato e a versão de cada área não mudam. Uma área nova com arquivos entra em `filesOfArea` (`src/modules/backup/domain/backup-files.ts`) e em
 `src/modules/backup/application/backup-files.ts`.
+
+## Treinos: arquivo próprio
+
+Desde a [spec 144](../.ai/specs/144-health-training-garmin.md), os Treinos têm o arquivo `prumo-treinos`, versão 1, e entram no arquivo completo
+(`BACKUP_AREAS`, área `training`):
+
+- código em `src/modules/training/domain/training-backup-format.ts` e `application/training-backup.ts`; rotas `GET /api/treinos/backup` e
+  `POST /api/treinos/backup/restore` (`mode: "check" | "apply"`), só com a área ligada;
+- tabelas: `trainingDays` e `trainingActivities`, sem id e sem `userId` (a identidade é o dia e o id da atividade na Garmin);
+- conferência estrita, inteira antes de gravar; restaurar substitui só os Treinos do usuário, numa transação;
+- uma mudança nas tabelas `training_*` segue o roteiro acima, com `TRAINING_BACKUP_VERSION`.

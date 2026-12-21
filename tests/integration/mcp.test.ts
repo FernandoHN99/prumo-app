@@ -412,6 +412,7 @@ test("protocolo: initialize, ping, lista de ferramentas só de leitura, erros e 
     "resumo_remedios",
     "resumo_dieta",
     "detalhe_dieta",
+    "resumo_treinos",
   ]);
   for (const tool of list.result.tools) {
     assert.equal(tool.annotations.readOnlyHint, true);

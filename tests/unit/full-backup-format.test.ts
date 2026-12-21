@@ -100,7 +100,7 @@ test("recusa o arquivo completo sem áreas, com área desconhecida ou trocada", 
 test("as áreas selecionáveis seguem as concessões e a ordem do descritor", () => {
   assert.deepEqual(
     BACKUP_AREAS.map((area) => area.key),
-    ["investments", "familyExpenses", "income", "health", "diet"],
+    ["investments", "familyExpenses", "income", "health", "diet", "training"],
   );
   // Todas as áreas são opcionais (spec 121): Investimentos também só entra com a concessão.
   assert.deepEqual(selectableAreas([]), []);

@@ -66,6 +66,8 @@ model User {
   dietCheckIns         DietCheckIn[]
   dietPhotos           DietPhoto[]
   dietEvents           DietEvent[]
+  trainingDays         TrainingDay[]
+  trainingActivities   TrainingActivity[]
   mcpConnections       McpConnection[]
   mcpCodes             McpAuthorizationCode[]
   undoEntries          PortfolioUndoEntry[]
@@ -92,6 +94,8 @@ enum AppModule {
   DIET_CALCULATOR
   // Saúde: Dieta (spec 137).
   DIET
+  // Saúde: Treinos (spec 144).
+  TRAINING
 }
 
 // Papéis das ações administrativas, separados das áreas: administrar acessos
@@ -1617,4 +1621,49 @@ model McpAuthorizationCode {
 
   @@index([expiresAt])
   @@map("mcp_authorization_codes")
+}
+
+// Saúde: Treinos (spec 144). Vem da Garmin pelo `pnpm garmin:sync`; tudo por `getTrainingContext` ou pela
+// fábrica do caso de uso, sempre com o cliente preso ao usuário.
+
+/// O gasto de um dia inteiro. `totalKcal` já inclui os treinos.
+model TrainingDay {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  date        DateTime @db.Date
+  totalKcal   Int      @map("total_kcal")
+  activeKcal  Int      @map("active_kcal")
+  restingKcal Int      @map("resting_kcal")
+  steps       Int?
+  /// Quando foi lido da fonte: o dia só está completo se foi lido depois de acabar.
+  syncedAt    DateTime @map("synced_at") @db.Timestamptz(3)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@map("training_days")
+}
+
+model TrainingActivity {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  /// O id da atividade na fonte: rodar a sincronização de novo altera, não duplica.
+  externalId      String   @map("external_id")
+  /// O tipo como a fonte o chama (`strength_training`); a categoria sai dele no domínio.
+  typeKey         String   @map("type_key")
+  name            String
+  startedAt       DateTime @map("started_at") @db.Timestamptz(3)
+  /// O dia local em que começou.
+  date            DateTime @db.Date
+  durationSeconds Int      @map("duration_seconds")
+  distanceMeters  Int?     @map("distance_meters")
+  /// Inclui o gasto de repouso do intervalo, como a fonte informa.
+  kcal            Int?
+  avgHeartRate    Int?     @map("avg_heart_rate")
+  maxHeartRate    Int?     @map("max_heart_rate")
+  syncedAt        DateTime @map("synced_at") @db.Timestamptz(3)
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, externalId])
+  @@index([userId, date])
+  @@map("training_activities")
 }

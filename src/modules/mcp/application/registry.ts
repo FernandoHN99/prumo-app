@@ -3,6 +3,7 @@ import { HEALTH_READ_TOOLS, HEALTH_WRITE_TOOLS } from "@/modules/mcp/application
 import { PLANNING_READ_TOOLS } from "@/modules/mcp/application/planning-tools";
 import type { ToolDefinition } from "@/modules/mcp/application/tool-kit";
 import { READ_TOOLS } from "@/modules/mcp/application/tools";
+import { TRAINING_READ_TOOLS } from "@/modules/mcp/application/training-tools";
 import { FAMILY_WRITE_TOOLS } from "@/modules/mcp/application/write-tools-family";
 import { INCOME_WRITE_TOOLS } from "@/modules/mcp/application/write-tools-income";
 import { INVESTMENT_WRITE_TOOLS } from "@/modules/mcp/application/write-tools-investments";
@@ -16,6 +17,7 @@ export const TOOLS: readonly ToolDefinition[] = [
   ...PLANNING_READ_TOOLS,
   ...HEALTH_READ_TOOLS,
   ...DIET_READ_TOOLS,
+  ...TRAINING_READ_TOOLS,
   ...INVESTMENT_WRITE_TOOLS,
   ...FAMILY_WRITE_TOOLS,
   ...INCOME_WRITE_TOOLS,

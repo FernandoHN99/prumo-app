@@ -63,6 +63,9 @@ const OWNED_MODELS = new Set([
   "DietCheckIn",
   "DietPhoto",
   "DietEvent",
+  // Saúde: Treinos (spec 144), lidos pelo getTrainingContext e gravados pela sincronização e pelo backup.
+  "TrainingDay",
+  "TrainingActivity",
 ]);
 
 const WHERE_OPERATIONS = new Set([

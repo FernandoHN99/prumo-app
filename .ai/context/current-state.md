@@ -460,6 +460,13 @@ B3 sem chave, e o Alpha Vantage, de 25 consultas por dia, fica por último.
   competência (`PERIOD_START` saiu do código). A Projeção continua só com meses consecutivos. Grupo de metas que detalha uma
   classe sem meta pode ficar vazio. Com migração (`target_plan_period_start`); `2023-10-01` gravado no plano do usuário na publicação.
 
+## Treinos (2026-12-21, na `dev` local, sem publicação)
+
+[Spec 144](../specs/144-health-training-garmin.md): área Treinos em Saúde (`/treinos` e `/treinos/lista`), alimentada pelo
+`pnpm garmin:sync` a partir do MCP da Garmin no Mac, com backup próprio e a leitura `resumo_treinos` no MCP do Prumo. O agendamento
+(`pnpm garmin:schedule`) ainda não foi instalado. Produção pede migração e publicação aprovadas. Aberto: o que fazer com dias de gasto
+implausível vindos da Garmin.
+
 ## Renda (no ar desde 2026-12-08)
 
 - [Spec 129](../specs/129-navigation-cash-flow-and-overtime.md): Recebimentos passou a se chamar **Renda** (telas Entradas e saídas, Horas extras e Gastos familiares; chaves, URLs,

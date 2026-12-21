@@ -53,6 +53,12 @@ export const AREA_TOGGLES: readonly AreaToggle[] = [
     description: "Dietas com calorias e macros, check-ins com peso, fotos de evolução, fases e eventos.",
   },
   {
+    module: "TRAINING",
+    label: "Treinos",
+    group: "Saúde",
+    description: "Gasto de calorias por dia e treinos, vindos do relógio Garmin, para comparar com a dieta.",
+  },
+  {
     module: "CLT_PJ",
     label: "CLT × PJ",
     group: "Ferramentas",

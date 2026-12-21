@@ -8,8 +8,8 @@ import { readUserAccess } from "../src/modules/access/application/module-access"
 // este roteiro serve ao suporte (ligar ou desligar uma área de uma conta) e aos papéis.
 //
 //   pnpm auth:access list
-//   pnpm auth:access grant <e-mail> investimentos | clt-pj | calculadora-dieta | gastos-familiares | recebimentos | previdencia | saude | dieta | admin
-//   pnpm auth:access revoke <e-mail> investimentos | clt-pj | calculadora-dieta | gastos-familiares | recebimentos | previdencia | saude | dieta | admin
+//   pnpm auth:access grant <e-mail> investimentos | clt-pj | calculadora-dieta | gastos-familiares | recebimentos | previdencia | saude | dieta | treinos | admin
+//   pnpm auth:access revoke <e-mail> investimentos | clt-pj | calculadora-dieta | gastos-familiares | recebimentos | previdencia | saude | dieta | treinos | admin
 //
 // Com DATABASE_URL de um schema de teste, age só nele.
 
@@ -22,6 +22,7 @@ const MODULES: Record<string, AppModule> = {
   previdencia: "PENSION",
   saude: "HEALTH",
   dieta: "DIET",
+  treinos: "TRAINING",
 };
 const ROLES: Record<string, AppRole> = { admin: "ADMIN" };
 

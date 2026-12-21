@@ -51,6 +51,7 @@ const SHARED_LINES = [
   "Em income_months, as colunas net_income e meal_voucher estão sem uso (o líquido é de cada holerite, em income_payslips).",
   "Saúde (exige a área ligada): medications são os remédios (dose padrão e unidade) e medication_doses as doses tomadas; takenAt é UTC e o dia do usuário é o de São Paulo. Para quanto o usuário tomou por dia ou por mês, use resumo_remedios.",
   "Dieta (exige a área ligada): para calorias, macros, peso e como foi cada período, use resumo_dieta (o usuário se refere ao check-in pelo número, como #31); para as refeições de uma dieta, detalhe_dieta. Um check-in abre um período até o próximo, e o relato do seguinte conta como ele foi. Os números de cada alimento ficam gravados no app, com a fonte: não os recalcule.",
+  "Treinos (exige a área ligada, só leitura): gasto de calorias e treinos vindos da Garmin; use resumo_treinos para as médias por semana. O gasto total do dia já inclui os treinos, e a caloria da dieta é a planejada, não a ingerida.",
   "Use limite e deslocamento para paginar. Não invente dados: se uma tabela não tiver o que falta, diga.",
 ];
 

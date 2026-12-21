@@ -5,7 +5,7 @@ import type { AppModule } from "@/generated/prisma/enums";
 // Configuração (`module_grants`), e o servidor confere a concessão em cada página, ação e rota. A
 // Previdência é uma tela de Investimentos com concessão própria.
 
-export type AreaKey = "investments" | "income" | "medications" | "diet" | "clt-pj" | "diet-calculator";
+export type AreaKey = "investments" | "income" | "medications" | "diet" | "training" | "clt-pj" | "diet-calculator";
 
 export type PageKey =
   | "overview"
@@ -19,6 +19,8 @@ export type PageKey =
   | "diet-overview"
   | "diet-checkins"
   | "diet-compare"
+  | "training-overview"
+  | "training-list"
   | "clt-pj"
   | "diet-calculator"
   | "settings";
@@ -89,6 +91,17 @@ export const APP_AREAS: readonly AppArea[] = [
       { key: "diet-overview", label: "Visão geral", href: "/dieta", module: null },
       { key: "diet-checkins", label: "Check-ins", href: "/dieta/check-ins", module: null },
       { key: "diet-compare", label: "Comparação", href: "/dieta/comparacao", module: null },
+    ],
+  },
+  // Saúde: Treinos (spec 144): o gasto e os treinos que vêm da Garmin.
+  {
+    key: "training",
+    label: "Treinos",
+    group: "Saúde",
+    module: "TRAINING",
+    pages: [
+      { key: "training-overview", label: "Visão geral", href: "/treinos", module: null },
+      { key: "training-list", label: "Treinos", href: "/treinos/lista", module: null },
     ],
   },
   // Ferramentas (spec 114): calculadoras que não guardam os dados de uma área. Opcional como as demais (spec 121).
