@@ -1,5 +1,6 @@
 import { formatCents as brl, type Cents } from "@/lib/money";
 import type { IsoDate } from "@/modules/income/domain/income";
+import { redactIdentifiers } from "@/modules/documents/domain/redaction";
 
 // O holerite transcrito linha a linha (spec 131): a cópia do que o PDF diz, só para consulta. Dinheiro em centavos.
 // Fica sem zod porque roda no navegador.
@@ -38,6 +39,25 @@ export type PayslipStatement = {
 };
 
 export type StoredStatement = PayslipStatement & { id: string };
+
+/** Sem identificadores e dentro do limite do campo: o marcador pode ser maior que o que substitui. */
+const clean = (text: string | null, max: number) => (text === null ? null : redactIdentifiers(text.replace(/\s+/g, " ").trim()).slice(0, max).trim() || null);
+
+/** O holerite como é guardado (spec 131): sem identificadores pessoais e dentro dos limites de cada campo. */
+export function cleanStatement(statement: PayslipStatement): PayslipStatement {
+  return {
+    ...statement,
+    employer: clean(statement.employer, 120),
+    reference: clean(statement.reference, 40),
+    sourceName: clean(statement.sourceName, 120),
+    lines: statement.lines.map((line) => ({
+      ...line,
+      code: clean(line.code, 20),
+      description: clean(line.description, 120) ?? "-",
+      quantity: clean(line.quantity, 30),
+    })),
+  };
+}
 
 const totalsOf = (statement: PayslipStatement) => [statement.earningsCents, statement.deductionsCents, statement.netCents];
 /** Os valores de proventos e descontos. Os informativos ficam fora: a transcrição deles varia entre leituras. */
