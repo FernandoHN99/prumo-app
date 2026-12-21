@@ -171,8 +171,8 @@ Decisão do usuário: é o padrão de **todo código novo e de cada área migrad
 
 | Onde | O quê |
 |---|---|
-| `src/core/` | Primitivas comuns: `Either` (`left` erro esperado, `right` sucesso), `UseCaseError`, `UnitOfWork`, `Clock` |
-| `src/modules/<área>/domain/` | Entidades em classe (`PortfolioMonth.restore`, métodos que guardam as regras) e funções puras; sem Prisma, sem `next` |
+| `src/core/` | Primitivas comuns: `Either` (`left` erro esperado, `right` sucesso), `UseCaseError`, `UnitOfWork`, `Clock`; `entities/` (`UniqueEntityId`, `Entity`, `AggregateRoot`, `WatchedList`) e `events/` (`DomainEvents`, `runWithDomainEvents`) |
+| `src/modules/<área>/domain/` | Entidades e agregados em classe (`PortfolioMonth`, `IncomeMonth`, `OvertimeMonth`, métodos que guardam as regras), eventos de domínio (`domain/events/`) e funções puras; sem Prisma, sem `next` |
 | `src/modules/<área>/application/ports/` | Portas: `interface` do que o caso de uso precisa (repositórios, provedores), sem dizer como |
 | `src/modules/<área>/application/use-cases/` | Casos de uso em classe, dependências pelo construtor, um `execute()` que devolve `Either` |
 | `src/modules/<área>/infrastructure/prisma/` | Adaptadores das portas (`Prisma<Nome>Repository implements <Nome>Repository`), mappers e a unidade de trabalho sobre `$transaction` |
@@ -194,6 +194,13 @@ Regras:
   inesperada continua como exceção.
 - Teste unitário do caso de uso com os adaptadores em memória; teste de integração do adaptador do Prisma no schema
   `teste`.
+- As portas falam no formato do domínio (entidades, competências, centavos); a tradução para o banco é do mapper do
+  adaptador (`<Nome>Mapper.toDomain` / `toPrisma`). Filhos de um agregado que entram e saem ficam numa `WatchedList`, e o
+  repositório grava só a diferença.
+- Um fato do domínio (`MonthClosedEvent`) é registrado pelo agregado e publicado **depois do commit**: o repositório
+  entrega o agregado gravado à unidade de trabalho (`track`), que publica com `runWithDomainEvents` ou descarta no
+  rollback. Quem reage é um assinante (`EventHandler`) montado na composição, como `OnMonthClosed` em
+  `src/modules/notifications`; uma falha dele é registrada e não desfaz a gravação.
 
 O código anterior segue como está até a sua fase da [spec 142](../.ai/specs/142-clean-architecture-study.md).
 
