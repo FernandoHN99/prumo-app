@@ -1,0 +1,14 @@
+#!/bin/sh
+# Barreira de privacidade antes de cada commit (docs/privacidade.md).
+# Ativado por `pnpm install` (script "prepare": git config core.hooksPath .githooks).
+set -e
+
+# 1. Termos pessoais da lista privada (.private/denylist.txt), só no que vai no commit.
+node scripts/privacy-check.mjs --staged
+
+# 2. Chaves, tokens e segredos.
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks git --pre-commit --staged --redact --no-banner
+else
+  echo "pre-commit: gitleaks não instalado (brew install gitleaks); a checagem de segredos fica para o CI." >&2
+fi

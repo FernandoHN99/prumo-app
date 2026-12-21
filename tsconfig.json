@@ -1,0 +1,61 @@
+{
+  "compilerOptions": {
+    "target": "ES2017",
+    "lib": [
+      "dom",
+      "dom.iterable",
+      "esnext"
+    ],
+    "allowJs": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "react-jsx",
+    "incremental": true,
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
+    "paths": {
+      "@/*": [
+        "./src/*"
+      ]
+    }
+  },
+  "include": [
+    "next-env.d.ts",
+    "**/*.ts",
+    "**/*.tsx",
+    ".next/types/**/*.ts",
+    ".next/dev/types/**/*.ts",
+    "**/*.mts",
+    ".next-recebimentos/types/**/*.ts",
+    ".next-recebimentos/dev/types/**/*.ts",
+    ".next-holerite/types/**/*.ts",
+    ".next-holerite/dev/types/**/*.ts",
+    ".next-mcp/types/**/*.ts",
+    ".next-mcp/dev/types/**/*.ts",
+    ".next-mcp-build/types/**/*.ts",
+    ".next-mcp-build/dev/types/**/*.ts",
+    ".next-senha/types/**/*.ts",
+    ".next-senha/dev/types/**/*.ts",
+    ".next-usd/types/**/*.ts",
+    ".next-usd/dev/types/**/*.ts",
+    ".next-audit/types/**/*.ts",
+    ".next-audit/dev/types/**/*.ts",
+    ".next-saude/types/**/*.ts",
+    ".next-saude/dev/types/**/*.ts",
+    ".next-dieta/types/**/*.ts",
+    ".next-dieta/dev/types/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "artifacts"
+  ]
+}

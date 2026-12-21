@@ -1,0 +1,1620 @@
+// Os dados entram e saem do aplicativo pelo backup em JSON (spec 042); o
+// formato acompanha este schema e é mantido conforme docs/backup-format.md.
+//
+// Dados por usuário (spec 050): as tabelas da carteira têm `user_id`, e as
+// chaves estrangeiras entre elas incluem o usuário, para nenhuma linha apontar
+// para dados de outro. O código as acessa pelo cliente com escopo
+// (src/lib/user-db.ts). As cotações são compartilhadas (spec 051).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Login (spec 050): tabelas do Better Auth, com os nomes de campo que a
+// biblioteca usa. `auth_accounts` guarda a senha; `accounts` é das contas da
+// carteira. Os ids são UUID, como os das tabelas da carteira que apontam para o
+// usuário.
+model User {
+  id                   String                 @id @default(uuid()) @db.Uuid
+  name                 String
+  email                String                 @unique
+  emailVerified        Boolean                @default(false) @map("email_verified")
+  image                String?
+  createdAt            DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+  sessions             Session[]
+  authAccounts         AuthAccount[]
+  dataImports          DataImport[]
+  backupImportLogs     BackupImportLog[]
+  institutions         Institution[]
+  assets               Asset[]
+  months               PortfolioMonth[]
+  targetPlans          TargetPlan[]
+  manualQuotes         ManualQuote[]
+  moduleGrants         ModuleGrant[]
+  roleGrants           RoleGrant[]
+  familyContacts       FamilyContact[]
+  familySeries         FamilySeries[]
+  familyEntries        FamilyEntry[]
+  incomeMonths         IncomeMonth[]
+  incomePayslips       IncomePayslip[]
+  incomeEntries        IncomeEntry[]
+  incomeDocuments      IncomeDocument[]
+  documentExtractions  DocumentExtraction[]
+  incomeHours          IncomeHourRecord[]
+  incomeStatements     IncomeStatement[]
+  incomeStatementLines IncomeStatementLine[]
+  overtimeMonths       OvertimeMonth[]
+  overtimeDays         OvertimeDay[]
+  overtimeRules        OvertimeRule[]
+  overtimePayments     OvertimePayment[]
+  medications          Medication[]
+  medicationDoses      MedicationDose[]
+  dietPhases           DietPhase[]
+  dietPlans            DietPlan[]
+  dietDayTypes         DietDayType[]
+  dietMeals            DietMeal[]
+  dietMealItems        DietMealItem[]
+  dietFoods            DietFood[]
+  dietItemFoods        DietItemFood[]
+  dietAdjustments      DietAdjustment[]
+  dietCheckIns         DietCheckIn[]
+  dietPhotos           DietPhoto[]
+  dietEvents           DietEvent[]
+  mcpConnections       McpConnection[]
+  mcpCodes             McpAuthorizationCode[]
+  undoEntries          PortfolioUndoEntry[]
+
+  @@map("users")
+}
+
+// Áreas ligadas pelo usuário (specs 081 e 121). Cada linha de `module_grants` é uma área que o próprio
+// usuário ligou na Configuração; sem a linha, a área não existe para ele (menu, páginas, rotas, ações,
+// backup e MCP). Todas as áreas são opcionais: Investimentos e CLT × PJ, que eram a base, ganharam os
+// valores `INVESTMENTS` e `CLT_PJ`. Quem escreve é só a Server Action da Configuração (ou o roteiro
+// `pnpm auth:access`), nunca o MCP. Conta nova nasce com `DEFAULT_MODULES` (Investimentos e as calculadoras).
+enum AppModule {
+  FAMILY_EXPENSES
+  // Recebimentos (spec 088) e Previdência (spec 089).
+  INCOME
+  PENSION
+  // Saúde: Remédios (spec 120).
+  HEALTH
+  // Antes áreas-base, sem linha (spec 121).
+  INVESTMENTS
+  CLT_PJ
+  // Calculadora de dieta, em Ferramentas (spec 135).
+  DIET_CALCULATOR
+  // Saúde: Dieta (spec 137).
+  DIET
+}
+
+// Papéis das ações administrativas, separados das áreas: administrar acessos
+// não dá leitura dos dados pessoais de outro usuário.
+enum AppRole {
+  ADMIN
+}
+
+model ModuleGrant {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  module    AppModule
+  grantedAt DateTime  @default(now()) @map("granted_at") @db.Timestamptz(3)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, module])
+  @@map("module_grants")
+}
+
+model RoleGrant {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  role      AppRole
+  grantedAt DateTime @default(now()) @map("granted_at") @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, role])
+  @@map("role_grants")
+}
+
+// Gastos familiares (spec 082): acerto de contas entre o dono e pessoas da
+// família. RECEIVABLE é o DEVE da planilha (a pessoa me deve, saldo +) e
+// PAYABLE, o DEVO (eu devo à pessoa, saldo −). O saldo não é guardado.
+enum FamilyDirection {
+  RECEIVABLE
+  PAYABLE
+}
+
+// PENDING é o NOK da planilha (pendente); SETTLED, o OK (acertado).
+enum FamilyEntryStatus {
+  PENDING
+  SETTLED
+}
+
+// Série criada de uma vez (spec 083): parcelas numeradas, "Bicicleta (6/12)",
+// ou a mesma despesa todo mês, como um streaming.
+enum FamilySeriesKind {
+  INSTALLMENTS
+  MONTHLY
+}
+
+/// Pessoa dos lançamentos: contato do dono, não uma conta de login.
+model FamilyContact {
+  id             String         @id @default(uuid()) @db.Uuid
+  userId         String         @map("user_id") @db.Uuid
+  name           String
+  normalizedName String         @map("normalized_name")
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entries        FamilyEntry[]
+  series         FamilySeries[]
+
+  @@unique([userId, normalizedName])
+  @@unique([id, userId])
+  @@map("family_contacts")
+}
+
+/// Parcelas ou meses gerados juntos (spec 083). Os lançamentos guardam os
+/// próprios valores; a série guarda o pedido, para editá-lo depois.
+model FamilySeries {
+  id              String           @id @default(uuid()) @db.Uuid
+  userId          String           @map("user_id") @db.Uuid
+  contactId       String           @map("contact_id") @db.Uuid
+  kind            FamilySeriesKind
+  description     String
+  direction       FamilyDirection
+  /// Valor de cada parcela ou mês, positivo.
+  amount          Decimal          @db.Decimal(12, 2)
+  firstCompetence DateTime         @map("first_competence") @db.Date
+  count           Int
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contact         FamilyContact    @relation(fields: [contactId, userId], references: [id, userId], onDelete: NoAction)
+  entries         FamilyEntry[]
+
+  @@unique([id, userId])
+  @@index([userId])
+  @@map("family_series")
+}
+
+/// Lançamento de Gastos familiares: a competência é o mês (dia 1), não a
+/// data da compra; o valor é sempre positivo, e o sinal vem do tipo.
+model FamilyEntry {
+  id          String            @id @default(uuid()) @db.Uuid
+  userId      String            @map("user_id") @db.Uuid
+  contactId   String            @map("contact_id") @db.Uuid
+  competence  DateTime          @db.Date
+  description String
+  direction   FamilyDirection
+  amount      Decimal           @db.Decimal(12, 2)
+  status      FamilyEntryStatus @default(PENDING)
+  seriesId    String?           @map("series_id") @db.Uuid
+  /// Número do lançamento na série, de 1 até a quantidade dela.
+  installment Int?
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contact     FamilyContact     @relation(fields: [contactId, userId], references: [id, userId], onDelete: NoAction)
+  series      FamilySeries?     @relation(fields: [seriesId, userId], references: [id, userId], onDelete: NoAction)
+
+  @@unique([seriesId, installment])
+  @@unique([id, userId])
+  @@index([userId, competence])
+  @@index([contactId])
+  @@map("family_entries")
+}
+
+// Recebimentos (spec 088): entradas, saídas e holerites de cada mês. Os
+// valores do mês são nulos quando não foram lançados, como nos meses que só
+// têm holerite; o total e o balanço são derivados e nunca guardados.
+model IncomeMonth {
+  id               String             @id @default(uuid()) @db.Uuid
+  userId           String             @map("user_id") @db.Uuid
+  /// O mês (dia 1), único por usuário.
+  month            DateTime           @db.Date
+  /// SEM USO desde a spec 107: o líquido agora é de cada holerite (`net_salary`). A coluna
+  /// guarda o que havia antes da conversão, para conferência, e uma spec futura a remove.
+  netIncome        Decimal?           @map("net_income") @db.Decimal(12, 2)
+  /// SEM USO desde a spec 107: o VA/VR recebido virou uma entrada do tipo MEAL_VOUCHER.
+  mealVoucher      Decimal?           @map("meal_voucher") @db.Decimal(12, 2)
+  cardSpend        Decimal?           @map("card_spend") @db.Decimal(12, 2)
+  pixSpend         Decimal?           @map("pix_spend") @db.Decimal(12, 2)
+  /// VA/VR gasto no mês.
+  mealVoucherSpend Decimal?           @map("meal_voucher_spend") @db.Decimal(12, 2)
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payslips         IncomePayslip[]
+  entries          IncomeEntry[]
+  documents        IncomeDocument[]
+  hourRecords      IncomeHourRecord[]
+  statements       IncomeStatement[]
+
+  @@unique([userId, month])
+  @@unique([id, userId])
+  @@map("income_months")
+}
+
+// Tipo da linha do holerite (spec 088). 13º salário e PLR têm tributação
+// exclusiva na fonte e ficam fora da renda tributável da Previdência (spec 089).
+enum PayslipKind {
+  SALARY
+  VACATION
+  THIRTEENTH
+  PROFIT_SHARING
+  OTHER
+}
+
+/// Linha do holerite: um período trabalhado numa empresa, dentro do mês do
+/// registro. É o "Meses Trabalhados" da aba Previdência do Excel.
+model IncomePayslip {
+  id            String      @id @default(uuid()) @db.Uuid
+  userId        String      @map("user_id") @db.Uuid
+  incomeMonthId String      @map("income_month_id") @db.Uuid
+  kind          PayslipKind @default(SALARY)
+  /// Nome livre, obrigatório no tipo Outro.
+  label         String?
+  employer      String
+  startsOn      DateTime    @map("starts_on") @db.Date
+  endsOn        DateTime    @map("ends_on") @db.Date
+  /// Salário bruto do mês cheio (total de vencimentos do holerite).
+  grossSalary   Decimal     @map("gross_salary") @db.Decimal(12, 2)
+  /// Salário líquido deste holerite (spec 107). Zero quando o líquido do PDF está em outra linha.
+  netSalary     Decimal     @map("net_salary") @db.Decimal(12, 2)
+  /// "Necessário calcular": a renda é proporcional aos dias, com o mês de 30.
+  prorated      Boolean     @default(false)
+  /// Entra na renda tributável do limite do PGBL (spec 095). O padrão vem do
+  /// tipo (13º e PLR começam desmarcados) e o usuário pode trocar.
+  taxable       Boolean     @default(true)
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  month         IncomeMonth @relation(fields: [incomeMonthId, userId], references: [id, userId], onDelete: Cascade)
+
+  @@unique([id, userId])
+  @@index([incomeMonthId])
+  @@index([userId, startsOn])
+  @@map("income_payslips")
+}
+
+// Tipo da entrada fora do holerite (spec 100): renda que não vem da empresa e
+// não é salário, como o saque-aniversário do FGTS. Entra nas Entradas do mês e
+// fica de fora do bruto, da Previdência e das horas extras.
+enum IncomeEntryKind {
+  FGTS_BIRTHDAY
+  REIMBURSEMENT
+  SALE
+  GIFT
+  OTHER
+  /// VA/VR recebido no mês (spec 107).
+  MEAL_VOUCHER
+}
+
+/// Outra entrada do mês: uma renda com valor positivo e um nome, de qualquer
+/// fonte que não seja o holerite. Saída negativa continua sendo do Cartão, PIX
+/// e VA/VR gasto (spec 099).
+model IncomeEntry {
+  id            String          @id @default(uuid()) @db.Uuid
+  userId        String          @map("user_id") @db.Uuid
+  incomeMonthId String          @map("income_month_id") @db.Uuid
+  kind          IncomeEntryKind @default(OTHER)
+  /// Nome livre, obrigatório no tipo Outro.
+  label         String?
+  amount        Decimal         @db.Decimal(12, 2)
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user          User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  month         IncomeMonth     @relation(fields: [incomeMonthId, userId], references: [id, userId], onDelete: Cascade)
+
+  @@unique([id, userId])
+  @@index([incomeMonthId])
+  @@map("income_entries")
+}
+
+/// O PDF anexado a um mês de Recebimentos (spec 103), guardado fora do banco
+/// (armazenamento privado, `storage` e `storageKey`); aqui ficam só os dados dele.
+/// `incomeMonthId` é nulo entre a leitura do holerite e o salvar do mês: o PDF
+/// ainda não pertence a nenhum mês e some se o usuário desistir.
+model IncomeDocument {
+  id            String       @id @default(uuid()) @db.Uuid
+  userId        String       @map("user_id") @db.Uuid
+  incomeMonthId String?      @map("income_month_id") @db.Uuid
+  /// Tipo do documento, como "PAYSLIP".
+  kind          String
+  name          String
+  sizeBytes     Int          @map("size_bytes")
+  /// SHA-256 do arquivo, em hexadecimal: o mesmo PDF não é guardado duas vezes.
+  sha256        String
+  /// Onde o arquivo está: "disk" (desenvolvimento) ou "r2".
+  storage       String
+  /// Caminho no armazenamento, sem nome de arquivo nem dado pessoal.
+  storageKey    String       @map("storage_key")
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  month         IncomeMonth? @relation(fields: [incomeMonthId, userId], references: [id, userId], onDelete: Cascade)
+
+  @@unique([userId, sha256])
+  @@unique([id, userId])
+  @@index([incomeMonthId])
+  @@map("income_documents")
+}
+
+/// Coluna do holerite em que o valor está impresso (spec 131).
+enum PayslipColumn {
+  EARNING
+  DEDUCTION
+  INFORMATIVE
+}
+
+/// O holerite transcrito (spec 131), um por demonstrativo do mês (salário, férias, 13º). É a cópia do que o PDF
+/// diz, só para consulta: entradas, bruto, Previdência e horas extras continuam saindo de `IncomePayslip`.
+model IncomeStatement {
+  id              String                @id @default(uuid()) @db.Uuid
+  userId          String                @map("user_id") @db.Uuid
+  incomeMonthId   String                @map("income_month_id") @db.Uuid
+  employer        String?
+  /// Mês de referência como impresso.
+  reference       String?
+  paymentDate     DateTime?             @map("payment_date") @db.Date
+  /// Totais impressos de proventos, descontos e líquido.
+  earningsTotal   Decimal?              @map("earnings_total") @db.Decimal(12, 2)
+  deductionsTotal Decimal?              @map("deductions_total") @db.Decimal(12, 2)
+  netTotal        Decimal?              @map("net_total") @db.Decimal(12, 2)
+  /// Nome do arquivo lido, quando veio de um PDF.
+  sourceName      String?               @map("source_name")
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user            User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  month           IncomeMonth           @relation(fields: [incomeMonthId, userId], references: [id, userId], onDelete: Cascade)
+  lines           IncomeStatementLine[]
+
+  @@unique([id, userId])
+  @@index([incomeMonthId])
+  @@index([userId])
+  @@map("income_statements")
+}
+
+/// Uma linha impressa do holerite (spec 131).
+model IncomeStatementLine {
+  id          String          @id @default(uuid()) @db.Uuid
+  userId      String          @map("user_id") @db.Uuid
+  statementId String          @map("statement_id") @db.Uuid
+  /// Ordem no holerite, a partir de zero.
+  position    Int
+  code        String?
+  description String
+  /// Referência ou quantidade como impressa ("200", "009:00 hs", "27,50 %").
+  quantity    String?
+  amount      Decimal         @db.Decimal(12, 2)
+  column      PayslipColumn   @map("column_kind")
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  statement   IncomeStatement @relation(fields: [statementId, userId], references: [id, userId], onDelete: Cascade)
+
+  @@unique([id, userId])
+  @@index([statementId])
+  @@index([userId])
+  @@map("income_statement_lines")
+}
+
+// Leitura de documentos por IA (spec 101): só o registro de cada chamada ao
+// provedor, sem o conteúdo do documento. Serve de auditoria do que saiu do app
+// (tipo, provedor, modelo, tamanho) e de base do limite diário por usuário.
+enum ExtractionStatus {
+  SUCCEEDED
+  FAILED
+}
+
+model DocumentExtraction {
+  id         String           @id @default(uuid()) @db.Uuid
+  userId     String           @map("user_id") @db.Uuid
+  /// Tipo do documento, como "PAYSLIP".
+  kind       String
+  provider   String
+  model      String
+  status     ExtractionStatus
+  /// Código do erro quando falhou, como RATE_LIMITED ou BAD_RESPONSE.
+  errorCode  String?          @map("error_code")
+  /// Caracteres de texto enviados ao provedor, já sem os dados pessoais.
+  inputChars Int              @map("input_chars")
+  warnings   Int              @default(0)
+  durationMs Int              @map("duration_ms")
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("document_extractions")
+}
+
+// Tipo das horas do mês (spec 094): as normais e as extras com o adicional que
+// o holerite paga (50%, 75% ou 100%). O DSR e os dias de férias não são horas
+// trabalhadas e ficam fora.
+enum HourKind {
+  NORMAL
+  OVERTIME_50
+  OVERTIME_75
+  OVERTIME_100
+}
+
+/// Horas de um tipo no holerite do mês (spec 094): a transcrição dos holerites
+/// de 2026, sem tela. As horas extras declaradas e pagas ficam nas Horas extras
+/// (`OvertimeMonth` e `OvertimePayment`, spec 098); daqui saem só o valor da hora
+/// normal e a sugestão do que um holerite pagou.
+model IncomeHourRecord {
+  id            String      @id @default(uuid()) @db.Uuid
+  userId        String      @map("user_id") @db.Uuid
+  incomeMonthId String      @map("income_month_id") @db.Uuid
+  kind          HourKind
+  /// Horas da linha do holerite (a referência dela, em horas).
+  paidHours     Decimal?    @map("paid_hours") @db.Decimal(7, 2)
+  /// Valor em reais da linha do holerite, sem o DSR.
+  paidAmount    Decimal?    @map("paid_amount") @db.Decimal(12, 2)
+  /// Observação livre: de onde veio a hora, o que foi inferido.
+  note          String?
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  month         IncomeMonth @relation(fields: [incomeMonthId, userId], references: [id, userId], onDelete: Cascade)
+
+  @@unique([incomeMonthId, kind])
+  @@unique([id, userId])
+  @@index([userId])
+  @@map("income_hour_records")
+}
+
+// Horas extras (spec 098): o mês de trabalho é a folha de horas que o usuário
+// declara à empresa (do dia de corte do mês anterior ao do mês; ex.: 21/02 a
+// 21/03 é março). O pagamento vem no holerite do mês seguinte e é registrado à
+// parte (`OvertimePayment`); a conciliação é derivada e nunca guardada.
+enum OvertimeSource {
+  IMPORT
+  MANUAL
+}
+
+/// Como o dia conta para as horas extras.
+enum OvertimeDayType {
+  WORKDAY
+  SATURDAY
+  SUNDAY
+  HOLIDAY
+}
+
+/// Mês de trabalho das horas extras. Os totais são das horas a mais: em dia
+/// útil, além da jornada, divididas pelo limite de 2 h por dia do art. 59 da
+/// CLT; no fim de semana e no feriado, todas. Nos meses importados, os totais
+/// saem dos dias (e são recalculados quando um dia ou a regra muda); nos
+/// lançados à mão, são os digitados.
+model OvertimeMonth {
+  id                 String            @id @default(uuid()) @db.Uuid
+  userId             String            @map("user_id") @db.Uuid
+  /// Competência de trabalho (dia 1), única por usuário.
+  month              DateTime          @db.Date
+  startsOn           DateTime          @map("starts_on") @db.Date
+  endsOn             DateTime          @map("ends_on") @db.Date
+  source             OvertimeSource
+  /// Dia útil: horas a mais até 2 h por dia.
+  weekdayHours       Decimal           @default(0) @map("weekday_hours") @db.Decimal(7, 2)
+  /// Dia útil: horas a mais além de 2 h por dia.
+  weekdayBeyondHours Decimal           @default(0) @map("weekday_beyond_hours") @db.Decimal(7, 2)
+  saturdayHours      Decimal           @default(0) @map("saturday_hours") @db.Decimal(7, 2)
+  sundayHours        Decimal           @default(0) @map("sunday_hours") @db.Decimal(7, 2)
+  holidayHours       Decimal           @default(0) @map("holiday_hours") @db.Decimal(7, 2)
+  /// Horas abaixo da jornada em dias úteis trabalhados (informativo).
+  shortfallHours     Decimal           @default(0) @map("shortfall_hours") @db.Decimal(7, 2)
+  /// Horas extras compensadas com folga, que não serão pagas.
+  compensatedHours   Decimal           @default(0) @map("compensated_hours") @db.Decimal(7, 2)
+  /// Arquivo e aba de onde o mês veio, na importação.
+  sourceName         String?           @map("source_name")
+  /// Avisos da importação (datas corrigidas, dia da semana divergente).
+  importWarnings     String[]          @default([]) @map("import_warnings")
+  note               String?
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user               User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  days               OvertimeDay[]
+  payments           OvertimePayment[]
+
+  @@unique([userId, month])
+  @@unique([id, userId])
+  @@map("overtime_months")
+}
+
+/// O que um holerite pagou de um mês de trabalho, em horas por adicional. O
+/// usuário registra quando recebe o holerite; um mês pode ter mais de um
+/// pagamento (o do holerite seguinte e uma regularização depois).
+model OvertimePayment {
+  id              String        @id @default(uuid()) @db.Uuid
+  userId          String        @map("user_id") @db.Uuid
+  overtimeMonthId String        @map("overtime_month_id") @db.Uuid
+  /// Competência do holerite que pagou (dia 1).
+  paymentMonth    DateTime      @map("payment_month") @db.Date
+  /// Horas pagas em cada adicional. O valor e o DSR não são guardados: saem do
+  /// salário bruto do holerite em Recebimentos e do calendário do mês dele.
+  hours50         Decimal       @default(0) @map("hours_50") @db.Decimal(7, 2)
+  hours75         Decimal       @default(0) @map("hours_75") @db.Decimal(7, 2)
+  hours100        Decimal       @default(0) @map("hours_100") @db.Decimal(7, 2)
+  note            String?
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  month           OvertimeMonth @relation(fields: [overtimeMonthId, userId], references: [id, userId], onDelete: Cascade)
+
+  @@unique([overtimeMonthId, paymentMonth])
+  @@unique([id, userId])
+  @@index([userId])
+  @@map("overtime_payments")
+}
+
+/// Um dia da folha importada: as horas trabalhadas (todas) e como o dia conta.
+model OvertimeDay {
+  id              String          @id @default(uuid()) @db.Uuid
+  userId          String          @map("user_id") @db.Uuid
+  overtimeMonthId String          @map("overtime_month_id") @db.Uuid
+  date            DateTime        @db.Date
+  hours           Decimal         @db.Decimal(5, 2)
+  dayType         OvertimeDayType @map("day_type")
+  /// O usuário trocou o tipo à mão; a reimportação mantém a escolha.
+  manualType      Boolean         @default(false) @map("manual_type")
+  activity        String?
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  month           OvertimeMonth   @relation(fields: [overtimeMonthId, userId], references: [id, userId], onDelete: Cascade)
+
+  @@unique([overtimeMonthId, date])
+  @@unique([id, userId])
+  @@index([userId])
+  @@map("overtime_days")
+}
+
+/// Regra das horas extras a partir de uma competência de trabalho: jornada,
+/// adicionais e os limites diários informados pela empresa. Cada mês usa a
+/// versão mais recente que já vale nele; sem nenhuma, vale o piso da CLT.
+model OvertimeRule {
+  id                    String   @id @default(uuid()) @db.Uuid
+  userId                String   @map("user_id") @db.Uuid
+  effectiveFrom         DateTime @map("effective_from") @db.Date
+  dailyHours            Decimal  @map("daily_hours") @db.Decimal(4, 2)
+  weekdayPercent        Int      @map("weekday_percent")
+  weekdayBeyondPercent  Int      @map("weekday_beyond_percent")
+  saturdayPercent       Int      @map("saturday_percent")
+  sundayPercent         Int      @map("sunday_percent")
+  holidayPercent        Int      @map("holiday_percent")
+  /// Limites de horas extras por dia útil informados pela empresa; nulo é desconhecido.
+  usualDailyLimit       Decimal? @map("usual_daily_limit") @db.Decimal(4, 2)
+  exceptionalDailyLimit Decimal? @map("exceptional_daily_limit") @db.Decimal(4, 2)
+  /// Desconta das extras do mês as horas abaixo da jornada (compensação).
+  netShortfall          Boolean  @default(false) @map("net_shortfall")
+  note                  String?
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, effectiveFrom])
+  @@unique([id, userId])
+  @@map("overtime_rules")
+}
+
+// Saúde: Remédios (spec 120). Unidade da dose de um remédio; fica fixa depois da primeira dose.
+enum DoseUnit {
+  MG
+  MCG
+  G
+  ML
+  DROPS
+  UNITS
+}
+
+/// Remédio acompanhado (spec 120): a dose padrão preenche o diálogo de registro, e a unidade
+/// vale para todas as doses dele. O nome é único por usuário sem diferenciar caixa e acento
+/// (`normalizedName`). Arquivar tira o remédio da lista sem apagar o histórico.
+model Medication {
+  id             String           @id @default(uuid()) @db.Uuid
+  userId         String           @map("user_id") @db.Uuid
+  name           String
+  normalizedName String           @map("normalized_name")
+  defaultDose    Decimal          @map("default_dose") @db.Decimal(9, 3)
+  unit           DoseUnit
+  archivedAt     DateTime?        @map("archived_at") @db.Timestamptz(3)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  doses          MedicationDose[]
+
+  @@unique([userId, normalizedName])
+  @@unique([id, userId])
+  @@map("medications")
+}
+
+/// Uma dose tomada (spec 120). O `id` vem da tela ou do MCP (UUID do pedido), então repetir o
+/// envio não duplica. `amount` é a dose daquele registro: mudar a dose padrão do remédio nunca
+/// altera o passado. O dia da dose é o do relógio de São Paulo, calculado a partir de `takenAt`.
+model MedicationDose {
+  id           String     @id @db.Uuid
+  userId       String     @map("user_id") @db.Uuid
+  medicationId String     @map("medication_id") @db.Uuid
+  takenAt      DateTime   @map("taken_at") @db.Timestamptz(3)
+  amount       Decimal    @db.Decimal(9, 3)
+  reason       String?
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  medication   Medication @relation(fields: [medicationId, userId], references: [id, userId], onDelete: NoAction)
+
+  @@unique([id, userId])
+  @@index([userId, medicationId, takenAt])
+  @@map("medication_doses")
+}
+
+// Saúde: Dieta (spec 137). Dietas com macros por item (e a fonte de referência de cada número), check-ins com
+// peso e relato, fotos de evolução, fases e eventos. Tudo por `getDietContext` (concessão `DIET`, escopo do dono).
+
+enum DietPhaseKind {
+  BULKING
+  CUTTING
+  MAINTENANCE
+  RECOMPOSITION
+  TRANSITION
+}
+
+/// `PLAN` é um plano com período; `REFEED` é o dia pontual (high carb) que não interrompe o plano vigente.
+enum DietPlanKind {
+  PLAN
+  REFEED
+}
+
+enum DietUnit {
+  G
+  ML
+  UNIT
+}
+
+/// De onde veio o macro de um item: as tabelas na ordem de preferência combinada (spec 137), o rótulo,
+/// o profissional ou um valor digitado.
+enum NutritionSource {
+  TACO
+  TBCA
+  USDA
+  OPEN_FOOD_FACTS
+  LABEL
+  PROFESSIONAL
+  MANUAL
+}
+
+enum DietPose {
+  FRONT
+  LEFT
+  BACK
+  RIGHT
+  OTHER
+}
+
+enum DietEventCategory {
+  HEALTH
+  INJURY
+  TRAVEL
+  FAMILY
+  SOCIAL
+  OTHER
+}
+
+/// Fase do acompanhamento (bulking, cutting…). A fase de uma data é a que a contém; não se sobrepõem.
+model DietPhase {
+  id        String        @id @db.Uuid
+  userId    String        @map("user_id") @db.Uuid
+  name      String
+  kind      DietPhaseKind
+  startDate DateTime      @map("start_date") @db.Date
+  endDate   DateTime?     @map("end_date") @db.Date
+  notes     String?
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([id, userId])
+  @@index([userId, startDate])
+  @@map("diet_phases")
+}
+
+/// Uma dieta passada pelo profissional. O arquivo original (PDF) fica no armazenamento, por `fileKey`.
+model DietPlan {
+  id              String           @id @db.Uuid
+  userId          String           @map("user_id") @db.Uuid
+  label           String
+  normalizedLabel String           @map("normalized_label")
+  title           String?
+  kind            DietPlanKind     @default(PLAN)
+  professional    String?
+  receivedOn      DateTime?        @map("received_on") @db.Date
+  startDate       DateTime         @map("start_date") @db.Date
+  endDate         DateTime?        @map("end_date") @db.Date
+  dayStructure    String?          @map("day_structure")
+  cycle           String?
+  waterLiters     Decimal?         @map("water_liters") @db.Decimal(4, 1)
+  notes           String?
+  sourceText      String?          @map("source_text")
+  /// Orientações do profissional junto com a dieta: o retorno sobre o shape, o aeróbio, a refeição livre e o próximo check-in.
+  coachFeedback   String?          @map("coach_feedback")
+  cardio          String?
+  freeMealRule    String?          @map("free_meal_rule")
+  nextCheckInOn   DateTime?        @map("next_check_in_on") @db.Date
+  fileKey         String?          @map("file_key")
+  fileName        String?          @map("file_name")
+  fileBytes       Int?             @map("file_bytes")
+  fileContentType String?          @map("file_content_type")
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dayTypes        DietDayType[]
+  meals           DietMeal[]
+  items           DietMealItem[]
+  adjustments     DietAdjustment[]
+
+  @@unique([userId, normalizedLabel])
+  @@unique([id, userId])
+  @@index([userId, startDate])
+  @@map("diet_plans")
+}
+
+/// Tipo de dia do plano ("Alto", "Médio", "Treino"…). `daysPerCycle` pesa na média diária da dieta.
+model DietDayType {
+  id           String         @id @db.Uuid
+  userId       String         @map("user_id") @db.Uuid
+  planId       String         @map("plan_id") @db.Uuid
+  label        String
+  daysPerCycle Int?           @map("days_per_cycle")
+  position     Int
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan         DietPlan       @relation(fields: [planId, userId], references: [id, userId], onDelete: Cascade)
+  items        DietMealItem[]
+
+  @@unique([id, userId])
+  @@unique([planId, position])
+  @@map("diet_day_types")
+}
+
+model DietMeal {
+  id       String         @id @db.Uuid
+  userId   String         @map("user_id") @db.Uuid
+  planId   String         @map("plan_id") @db.Uuid
+  position Int
+  name     String
+  optional Boolean        @default(false)
+  notes    String?
+  user     User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan     DietPlan       @relation(fields: [planId, userId], references: [id, userId], onDelete: Cascade)
+  items    DietMealItem[]
+
+  @@unique([id, userId])
+  @@unique([planId, position])
+  @@map("diet_meals")
+}
+
+/// Um alimento de uma refeição num tipo de dia (`dayTypeId` nulo = todos). Os macros são do item inteiro, na
+/// quantidade indicada, com a fonte e o nome do alimento na fonte.
+model DietMealItem {
+  id              String           @id @db.Uuid
+  userId          String           @map("user_id") @db.Uuid
+  planId          String           @map("plan_id") @db.Uuid
+  mealId          String           @map("meal_id") @db.Uuid
+  dayTypeId       String?          @map("day_type_id") @db.Uuid
+  position        Int
+  food            String
+  quantity        Decimal?         @db.Decimal(9, 2)
+  unit            DietUnit?
+  alternatives    String?
+  rawText         String?          @map("raw_text")
+  kcal            Decimal?         @db.Decimal(8, 2)
+  proteinG        Decimal?         @map("protein_g") @db.Decimal(8, 2)
+  carbsG          Decimal?         @map("carbs_g") @db.Decimal(8, 2)
+  fatG            Decimal?         @map("fat_g") @db.Decimal(8, 2)
+  referenceSource NutritionSource? @map("reference_source")
+  referenceName   String?          @map("reference_name")
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan            DietPlan         @relation(fields: [planId, userId], references: [id, userId], onDelete: Cascade)
+  meal            DietMeal         @relation(fields: [mealId, userId], references: [id, userId], onDelete: Cascade)
+  dayType         DietDayType?     @relation(fields: [dayTypeId, userId], references: [id, userId], onDelete: NoAction)
+  foods           DietItemFood[]
+
+  @@unique([id, userId])
+  @@index([userId, planId])
+  @@map("diet_meal_items")
+}
+
+/// Cadastro de alimentos (spec 139): cada alimento uma vez só, com a fonte, o código nela e os valores por 100 g. É daqui
+/// que saem as calorias de todas as dietas, para o mesmo alimento nunca ter duas fontes.
+model DietFood {
+  id             String          @id @db.Uuid
+  userId         String          @map("user_id") @db.Uuid
+  name           String
+  normalizedName String          @map("normalized_name")
+  source         NutritionSource
+  /// Número ou código do alimento na fonte (TACO 3, TBCA BRC0016K, USDA 170250, código de barras).
+  sourceCode     String?         @map("source_code")
+  sourceName     String          @map("source_name")
+  /// Por 100 g.
+  kcal           Decimal         @db.Decimal(8, 2)
+  proteinG       Decimal         @map("protein_g") @db.Decimal(8, 2)
+  carbsG         Decimal         @map("carbs_g") @db.Decimal(8, 2)
+  fatG           Decimal         @map("fat_g") @db.Decimal(8, 2)
+  /// Peso de uma unidade (ovo, fatia) e de 1 ml, para converter o que a dieta escreve.
+  gramsPerUnit   Decimal?        @map("grams_per_unit") @db.Decimal(9, 3)
+  gramsPerMl     Decimal?        @map("grams_per_ml") @db.Decimal(6, 3)
+  notes          String?
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items          DietItemFood[]
+
+  @@unique([userId, normalizedName])
+  @@unique([userId, source, sourceCode])
+  @@unique([id, userId])
+  @@map("diet_foods")
+}
+
+/// Do que um item da dieta é feito: gramas de cada alimento do cadastro ("ovo + 4 claras" são dois).
+model DietItemFood {
+  id       String       @id @db.Uuid
+  userId   String       @map("user_id") @db.Uuid
+  itemId   String       @map("item_id") @db.Uuid
+  foodId   String       @map("food_id") @db.Uuid
+  position Int
+  grams    Decimal      @db.Decimal(9, 2)
+  user     User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  item     DietMealItem @relation(fields: [itemId, userId], references: [id, userId], onDelete: Cascade)
+  food     DietFood     @relation(fields: [foodId, userId], references: [id, userId], onDelete: NoAction)
+
+  @@unique([id, userId])
+  @@unique([itemId, position])
+  @@index([userId, foodId])
+  @@map("diet_item_foods")
+}
+
+/// Mudança combinada sem PDF novo (troca de alimento, ciclo, ajuste provisório).
+model DietAdjustment {
+  id          String   @id @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  planId      String   @map("plan_id") @db.Uuid
+  date        DateTime @db.Date
+  kind        String
+  description String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan        DietPlan @relation(fields: [planId, userId], references: [id, userId], onDelete: Cascade)
+
+  @@unique([id, userId])
+  @@index([userId, planId, date])
+  @@map("diet_adjustments")
+}
+
+/// Check-in: o relato do usuário no formato pedido pelo profissional (peso em jejum, adesão, refeição livre, fome,
+/// digestão, sono, intestino, treino e observação) e as fotos. Um check-in abre um período que vai até o próximo:
+/// as dietas e os eventos do período são os das datas, e o relato do check-in seguinte conta como foi (spec 137).
+model DietCheckIn {
+  id                String      @id @db.Uuid
+  userId            String      @map("user_id") @db.Uuid
+  date              DateTime    @db.Date
+  weightKg          Decimal?    @map("weight_kg") @db.Decimal(5, 2)
+  weightApprox      Boolean     @default(false) @map("weight_approx")
+  adherenceDiet     Decimal?    @map("adherence_diet") @db.Decimal(3, 1)
+  adherenceTraining Decimal?    @map("adherence_training") @db.Decimal(3, 1)
+  adherenceNote     String?     @map("adherence_note")
+  freeMeals         String?     @map("free_meals")
+  hunger            Json?
+  digestion         String?
+  sleep             String?
+  gut               String?
+  training          String?
+  extra             String?
+  report            String?
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user              User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  photos            DietPhoto[]
+
+  @@unique([id, userId])
+  @@index([userId, date])
+  @@map("diet_check_ins")
+}
+
+/// Foto de evolução, no armazenamento de arquivos (`fileKey`); ligada ao check-in em que foi enviada.
+model DietPhoto {
+  id          String       @id @db.Uuid
+  userId      String       @map("user_id") @db.Uuid
+  checkInId   String?      @map("check_in_id") @db.Uuid
+  takenOn     DateTime     @map("taken_on") @db.Date
+  pose        DietPose
+  fasted      Boolean?
+  fileKey     String       @map("file_key")
+  contentType String       @map("content_type")
+  bytes       Int
+  width       Int?
+  height      Int?
+  notes       String?
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  checkIn     DietCheckIn? @relation(fields: [checkInId, userId], references: [id, userId], onDelete: NoAction)
+
+  @@unique([id, userId])
+  @@index([userId, takenOn])
+  @@map("diet_photos")
+}
+
+/// Acontecimento que explica oscilações (doença, lesão, viagem…), mostrado no gráfico de peso.
+model DietEvent {
+  id          String            @id @db.Uuid
+  userId      String            @map("user_id") @db.Uuid
+  date        DateTime          @db.Date
+  endDate     DateTime?         @map("end_date") @db.Date
+  category    DietEventCategory
+  description String
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([id, userId])
+  @@index([userId, date])
+  @@map("diet_events")
+}
+
+/// Marca de mudança dos dados de cada usuário (spec 122): `version` sobe a cada gravação nas tabelas de
+/// dados dele, por gatilhos do banco (migração `live_change_marks`), e a tela aberta consulta o número
+/// para saber quando se atualizar. Sem chave estrangeira de propósito: o gatilho dispara também no
+/// cascateamento da exclusão do usuário. Interna: fora do backup e do MCP.
+model UserChangeMark {
+  userId    String   @id @map("user_id") @db.Uuid
+  version   BigInt   @default(1)
+  changedAt DateTime @default(now()) @map("changed_at") @db.Timestamptz(3)
+
+  @@map("user_change_marks")
+}
+
+model Session {
+  id        String   @id @default(uuid()) @db.Uuid
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  token     String   @unique
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model AuthAccount {
+  id                    String    @id @default(uuid()) @db.Uuid
+  accountId             String    @map("account_id")
+  providerId            String    @map("provider_id")
+  userId                String    @map("user_id") @db.Uuid
+  accessToken           String?   @map("access_token")
+  refreshToken          String?   @map("refresh_token")
+  idToken               String?   @map("id_token")
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at") @db.Timestamptz(3)
+  refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at") @db.Timestamptz(3)
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("auth_accounts")
+}
+
+model Verification {
+  id         String   @id @default(uuid()) @db.Uuid
+  identifier String
+  value      String
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([identifier])
+  @@map("verifications")
+}
+
+// Contagem do limite de pedidos do login, no banco porque na Vercel cada
+// instância tem a própria memória.
+model RateLimit {
+  id          String @id @default(uuid()) @db.Uuid
+  key         String @unique
+  count       Int
+  lastRequest BigInt @map("last_request")
+
+  @@map("rate_limits")
+}
+
+/// Importação de um backup (spec 047): a configuração mostra cada uma ao lado
+/// das versões das metas.
+model DataImport {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  importedAt    DateTime @default(now()) @map("imported_at") @db.Timestamptz(3)
+  /// Quando o arquivo importado foi exportado.
+  exportedAt    DateTime @map("exported_at") @db.Timestamptz(3)
+  formatVersion Int      @map("format_version")
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, importedAt])
+  @@map("data_imports")
+}
+
+/// Histórico de importações de backup (spec 112): uma linha por área restaurada, e as
+/// áreas de uma mesma importação do arquivo dividem o `groupId`. Registro operacional,
+/// como `document_extractions`: fica fora de todos os backups e das tabelas do MCP.
+/// `area` é texto (chaves de `BACKUP_AREAS`: investments, familyExpenses, income...),
+/// para uma área nova com backup não pedir migração.
+model BackupImportLog {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  groupId       String   @map("group_id") @db.Uuid
+  area          String
+  importedAt    DateTime @default(now()) @map("imported_at") @db.Timestamptz(3)
+  /// Quando o arquivo restaurado foi exportado.
+  exportedAt    DateTime @map("exported_at") @db.Timestamptz(3)
+  formatVersion Int      @map("format_version")
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, importedAt])
+  @@map("backup_import_logs")
+}
+
+// Mês aberto (DRAFT), que aceita edição, ou fechado (REVIEWED) (spec 034).
+enum PortfolioMonthStatus {
+  DRAFT
+  REVIEWED
+}
+
+model Institution {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  name           String
+  normalizedName String    @map("normalized_name")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accounts       Account[]
+
+  @@unique([userId, normalizedName])
+  @@unique([id, userId])
+  @@map("institutions")
+}
+
+model Account {
+  id            String      @id @default(uuid()) @db.Uuid
+  userId        String      @map("user_id") @db.Uuid
+  institutionId String      @map("institution_id") @db.Uuid
+  name          String
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  // NoAction: como Restrict, mas conferido no fim do comando, o que deixa a
+  // exclusão de um usuário apagar tudo dele de uma vez.
+  institution   Institution @relation(fields: [institutionId, userId], references: [id, userId], onDelete: NoAction)
+  positions     Position[]
+
+  @@unique([institutionId, name])
+  @@unique([id, userId])
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Asset {
+  id              String     @id @default(uuid()) @db.Uuid
+  userId          String     @map("user_id") @db.Uuid
+  normalizedKey   String     @map("normalized_key")
+  name            String
+  ticker          String?
+  quoteSymbol     String?    @map("quote_symbol")
+  baseCurrency    String     @map("base_currency")
+  // Vencimento informativo de ativos sem ticker, como renda fixa (spec 026).
+  // Só ativos criados pela interface o recebem; os importados ficam nulos.
+  maturityDate    DateTime?  @map("maturity_date") @db.Date
+  // Prazo de liquidez do ativo, opcional (spec 039): em quanto tempo o dinheiro
+  // fica disponível no resgate, como "D+0", "D+1" ou "No vencimento". Diferente
+  // do vencimento e do resgate Curto, Médio e Longo do rateio.
+  liquidity       String?
+  // Identificador do símbolo no provedor quando não é o próprio símbolo: a
+  // moeda da CoinGecko conferida ao incluir um cripto novo (spec 026), para a
+  // atualização de cotações não buscar outra moeda com o mesmo símbolo. Nulo
+  // nos demais ativos; BTC e SOL têm identificador fixo no código.
+  quoteProviderId String?    @map("quote_provider_id")
+  // Conta corrente (spec 059): um caixa em reais ou em dólar marcado para
+  // receber o dinheiro de títulos vencidos e de outras liquidações.
+  cashAccount     Boolean    @default(false) @map("cash_account")
+  // Percentual do CDI da spec 060, legado: desde a spec 079 a rentabilidade é
+  // de cada classificação (`position_allocations.rate_percent`). O dia da
+  // aplicação é aquele a partir do qual o rendimento bruto é calculado.
+  cdiPercent      Decimal?   @map("cdi_percent") @db.Decimal(7, 3)
+  appliedOn       DateTime?  @map("applied_on") @db.Date
+  // Rendimento calculado automaticamente (spec 079), como os bancos: pela
+  // rentabilidade de cada classificação, em dias úteis.
+  autoIncome      Boolean    @default(false) @map("auto_income")
+  // Tipo do ativo (spec 068), para a visão por tipo, como Tesouro Direto ou
+  // ETF dos EUA. Uma das chaves de `ASSET_TYPES`; nulo nos ativos antigos, cujo
+  // tipo é inferido na leitura até o usuário escolher um.
+  assetType       String?    @map("asset_type")
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  positions       Position[]
+
+  @@unique([userId, normalizedKey])
+  @@unique([id, userId])
+  @@index([ticker])
+  @@map("assets")
+}
+
+model PortfolioMonth {
+  id            String               @id @default(uuid()) @db.Uuid
+  userId        String               @map("user_id") @db.Uuid
+  referenceDate DateTime             @map("reference_date") @db.Date
+  status        PortfolioMonthStatus @default(REVIEWED)
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Primeira vez que o mês foi fechado, por qualquer caminho (spec 141). O job só fecha sozinho o rascunho
+  /// passado sem esta data; um mês reaberto à mão já a tem e fica aberto até o usuário fechá-lo.
+  closedAt      DateTime?            @map("closed_at") @db.Timestamptz(3)
+  /// Criado pela virada automática, sem pedido do usuário (spec 141): o app avisa até ele dar OK.
+  autoCreatedAt DateTime?            @map("auto_created_at") @db.Timestamptz(3)
+  /// O usuário deu OK no aviso da criação automática.
+  creationNoticeSeenAt DateTime?     @map("creation_notice_seen_at") @db.Timestamptz(3)
+  user          User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  positions     Position[]
+
+  @@unique([userId, referenceDate])
+  @@unique([id, userId])
+  @@index([referenceDate])
+  @@map("portfolio_months")
+}
+
+model Position {
+  id                      String                @id @default(uuid()) @db.Uuid
+  userId                  String                @map("user_id") @db.Uuid
+  portfolioMonthId        String                @map("portfolio_month_id") @db.Uuid
+  accountId               String                @map("account_id") @db.Uuid
+  assetId                 String                @map("asset_id") @db.Uuid
+  quantity                Decimal               @db.Decimal(30, 12)
+  /// Base do mês (spec 056): a quantidade com que a posição abriu a competência,
+  /// herdada uma vez do fechamento do mês anterior. A quantidade é a base mais
+  /// as movimentações do mês. Zero numa posição incluída no mês.
+  openingQuantity         Decimal               @default(0) @map("opening_quantity") @db.Decimal(30, 12)
+  /// Data financeira da base do mês; nula no legado até configuração explícita.
+  calculationStartDate    DateTime?             @map("calculation_start_date") @db.Date
+  /// Retorno automático do próprio mês, separado das movimentações (spec 060).
+  calculatedIncomeBrl     Decimal               @default(0) @map("calculated_income_brl") @db.Decimal(24, 8)
+  incomeCalculatedThrough DateTime?             @map("income_calculated_through") @db.Date
+  incomeCalculationError  String?               @map("income_calculation_error")
+  unitPriceBrl            Decimal?              @map("unit_price_brl") @db.Decimal(24, 8)
+  exchangeRateBrl         Decimal?              @map("exchange_rate_brl") @db.Decimal(20, 8)
+  totalBrl                Decimal               @map("total_brl") @db.Decimal(24, 2)
+  strategy                String?
+  createdAt               DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+  portfolioMonth          PortfolioMonth        @relation(fields: [portfolioMonthId, userId], references: [id, userId], onDelete: Cascade)
+  account                 Account               @relation(fields: [accountId, userId], references: [id, userId], onDelete: NoAction)
+  asset                   Asset                 @relation(fields: [assetId, userId], references: [id, userId], onDelete: NoAction)
+  allocations             PositionAllocation[]
+  transactions            PositionTransaction[]
+
+  @@unique([portfolioMonthId, accountId, assetId])
+  @@unique([id, userId])
+  @@index([portfolioMonthId])
+  @@index([accountId])
+  @@index([assetId])
+  @@map("positions")
+}
+
+// Cotação de cada mês, compartilhada entre os usuários (spec 051): vem dos
+// provedores, da virada de mês ou da inclusão de um ativo. A cotação digitada
+// por um usuário fica em ManualQuote e vale só para ele.
+enum PositionTransactionKind {
+  CONTRIBUTION
+  WITHDRAWAL
+  INCOME
+  OPENING
+}
+
+// Origem de um valor em dólar ou de um câmbio de uma movimentação (spec 113):
+// informado por quem registrou (recibo da corretora) ou estimado pelo app, pelo
+// câmbio da data (`daily_quotes`, símbolo USD).
+enum UsdValueSource {
+  INFORMED
+  ESTIMATED
+}
+
+// Movimentação de uma posição (spec 056): saldo inicial de uma posição nova,
+// aporte, retirada ou rendimento. Fica na posição da competência em que foi
+// registrada; a quantidade da posição é a base do mês mais as movimentações
+// dele. Só as do mês aberto podem ser incluídas, corrigidas ou apagadas, e a
+// correção não mexe em outros meses.
+model PositionTransaction {
+  id                 String                  @id @default(uuid()) @db.Uuid
+  userId             String                  @map("user_id") @db.Uuid
+  positionId         String                  @map("position_id") @db.Uuid
+  kind               PositionTransactionKind
+  occurredOn         DateTime                @map("occurred_on") @db.Date
+  /// Quantidade movimentada: unidades nos ativos cotados, dólares no caixa em
+  /// dólar e o próprio valor nos saldos em reais. Sempre positiva; zero no
+  /// rendimento recebido em dinheiro, como dividendos.
+  quantity           Decimal                 @db.Decimal(30, 12)
+  /// Preço executado em reais (o de compra ou de venda, ou o câmbio no caixa em
+  /// dólar), diferente da cotação do mês. Nulo nos saldos em reais.
+  unitPriceBrl       Decimal?                @map("unit_price_brl") @db.Decimal(24, 8)
+  /// Dinheiro movimentado em reais. Positivo; só o rendimento de acerto de
+  /// uma liquidação pode ser negativo (spec 059).
+  amountBrl          Decimal                 @map("amount_brl") @db.Decimal(24, 2)
+  note               String?
+  /// Custo em dólar nas posições em dólar (spec 113): o valor total da
+  /// operação em US$, como o recibo da corretora. Nulo nas demais posições e
+  /// nos registros antigos, que a leitura estima pelo câmbio da data.
+  amountUsd          Decimal?                @map("amount_usd") @db.Decimal(24, 2)
+  /// Câmbio da operação, em reais por dólar (reais ÷ dólares quando os dois
+  /// foram informados).
+  exchangeRateBrl    Decimal?                @map("exchange_rate_brl") @db.Decimal(20, 8)
+  amountUsdSource    UsdValueSource?         @map("amount_usd_source")
+  exchangeRateSource UsdValueSource?         @map("exchange_rate_source")
+  /// Liga as pernas de uma transferência interna, como a liquidação de um
+  /// título num caixa (spec 059): não é aporte externo nem rendimento novo.
+  transferId         String?                 @map("transfer_id") @db.Uuid
+  createdAt          DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  position           Position                @relation(fields: [positionId, userId], references: [id, userId], onDelete: Cascade)
+
+  @@unique([id, userId])
+  @@index([positionId, occurredOn])
+  @@index([userId])
+  @@index([transferId])
+  @@map("position_transactions")
+}
+
+// Indexadores diários compartilhados (spec 060): percentual ao dia, nunca preço
+// em reais. O CDI observado na SGS12 é diferente da Selic e da cotação de ativo.
+model RateObservation {
+  id           String   @id @default(uuid()) @db.Uuid
+  indexer      String
+  date         DateTime @db.Date
+  dailyPercent Decimal  @map("daily_percent") @db.Decimal(18, 12)
+  source       String
+  fetchedAt    DateTime @map("fetched_at") @db.Timestamptz(3)
+
+  @@unique([indexer, date])
+  @@index([date])
+  @@map("rate_observations")
+}
+
+// Janelas lidas integralmente da fonte. Uma ausência dentro da resposta não
+// inventa uma taxa: só as observações efetivamente publicadas acumulam juros.
+model RateCoverage {
+  id                String    @id @default(uuid()) @db.Uuid
+  indexer           String
+  fromDate          DateTime  @map("from_date") @db.Date
+  throughDate       DateTime  @map("through_date") @db.Date
+  lastPublishedDate DateTime? @map("last_published_date") @db.Date
+  fetchedAt         DateTime  @map("fetched_at") @db.Timestamptz(3)
+
+  @@unique([indexer, fromDate, throughDate])
+  @@map("rate_coverage")
+}
+
+// Taxas de referência informativas, compartilhadas (spec 064). A meta Selic
+// é percentual ao ano, nunca cotação em reais nem CDI diário.
+model ReferenceRate {
+  key           String    @id
+  percentAnnual Decimal?  @map("percent_annual") @db.Decimal(12, 6)
+  observedOn    DateTime? @map("observed_on") @db.Date
+  source        String?
+  fetchedAt     DateTime? @map("fetched_at") @db.Timestamptz(3)
+  lastAttemptAt DateTime? @map("last_attempt_at") @db.Timestamptz(3)
+  errorMessage  String?   @map("error_message")
+
+  @@map("reference_rates")
+}
+
+// Histórico da meta Selic (spec 067): um ponto a cada mudança da taxa, para
+// mostrar a meta vigente em cada competência. Compartilhado e recarregável
+// pelo job, fora do backup como `reference_rates`.
+model ReferenceRatePoint {
+  key           String
+  effectiveOn   DateTime @map("effective_on") @db.Date
+  percentAnnual Decimal  @map("percent_annual") @db.Decimal(12, 6)
+
+  @@id([key, effectiveOn])
+  @@map("reference_rate_points")
+}
+
+model MarketQuote {
+  id             String    @id @default(uuid()) @db.Uuid
+  referenceDate  DateTime  @map("reference_date") @db.Date
+  symbol         String
+  instrumentType String    @map("instrument_type")
+  baseCurrency   String    @map("base_currency")
+  valueBrl       Decimal   @map("value_brl") @db.Decimal(24, 8)
+  // Dia do preço que a cotação do mês carrega, quando conhecido. Nulo nas
+  // cotações importadas do Excel, que são fatos mensais.
+  quoteDate      DateTime? @map("quote_date") @db.Date
+  // Competência cuja cotação foi repetida, quando o mês não tem valor próprio:
+  // virada de mês sem histórico diário no mês ou clone do mês anterior. Nulo
+  // quando o valor é do próprio mês: importado ou atualizado.
+  carriedFrom    DateTime? @map("carried_from") @db.Date
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([referenceDate, symbol])
+  @@index([symbol])
+  @@map("market_quotes")
+}
+
+// Cotação digitada por um usuário (spec 051), só para cotação não encontrada ou
+// com falha na última busca (spec 028). Vale por cima da compartilhada, só para
+// ele, até a próxima atualização bem-sucedida do símbolo no mês corrente.
+model ManualQuote {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  referenceDate  DateTime @map("reference_date") @db.Date
+  symbol         String
+  instrumentType String   @map("instrument_type")
+  baseCurrency   String   @map("base_currency")
+  valueBrl       Decimal  @map("value_brl") @db.Decimal(24, 8)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, referenceDate, symbol])
+  @@index([referenceDate, symbol])
+  @@map("manual_quotes")
+}
+
+enum QuoteRefreshStatus {
+  RUNNING
+  COMPLETED
+  COMPLETED_WITH_ISSUES
+  FAILED
+}
+
+// Histórico diário: uma cotação por símbolo e dia. Cada atualização do dia
+// sobrescreve o valor daquele dia, nunca o de outro.
+model DailyQuote {
+  id             String           @id @default(uuid()) @db.Uuid
+  symbol         String
+  quoteDate      DateTime         @map("quote_date") @db.Date
+  instrumentType String           @map("instrument_type")
+  baseCurrency   String           @map("base_currency")
+  valueBrl       Decimal          @map("value_brl") @db.Decimal(24, 8)
+  provider       String
+  fetchedAt      DateTime         @map("fetched_at") @db.Timestamptz(3)
+  runId          String?          @map("run_id") @db.Uuid
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  run            QuoteRefreshRun? @relation(fields: [runId], references: [id], onDelete: SetNull)
+
+  @@unique([symbol, quoteDate])
+  @@index([quoteDate])
+  @@map("daily_quotes")
+}
+
+// Execução da atualização automática de cotações, de todos os usuários
+// (spec 051). Cada um vê só os resultados dos próprios símbolos.
+enum QuoteSymbolStatus {
+  PENDING
+  ACTIVE
+  ERROR
+}
+
+// Cadastro dos símbolos cotados, compartilhado por todos os usuários (spec
+// 053). O símbolo é a mesma chave de daily_quotes, market_quotes e
+// manual_quotes. O job agendado lê daqui o que buscar e grava aqui o resultado
+// de cada tentativa; quem usa o símbolo são os ativos dos usuários.
+model QuoteSymbol {
+  symbol             String            @id
+  instrumentType     String            @map("instrument_type")
+  baseCurrency       String            @map("base_currency")
+  /// Moeda da CoinGecko do símbolo, a mesma para todos os usuários.
+  providerId         String?           @map("provider_id")
+  status             QuoteSymbolStatus @default(PENDING)
+  lastAttemptAt      DateTime?         @map("last_attempt_at") @db.Timestamptz(3)
+  lastSuccessAt      DateTime?         @map("last_success_at") @db.Timestamptz(3)
+  /// Falhas seguidas da cotação atual; volta a zero no sucesso.
+  failureCount       Int               @default(0) @map("failure_count")
+  lastErrorCode      String?           @map("last_error_code")
+  lastErrorMessage   String?           @map("last_error_message")
+  /// Espera depois de falhas: antes disso o job não tenta de novo.
+  nextAttemptAt      DateTime?         @map("next_attempt_at") @db.Timestamptz(3)
+  /// Último mês (dia 1) com o histórico de fechamento conferido; nulo até o
+  /// primeiro carregamento.
+  historySyncedUntil DateTime?         @map("history_synced_until") @db.Date
+  historyAttemptedAt DateTime?         @map("history_attempted_at") @db.Timestamptz(3)
+  historyError       String?           @map("history_error")
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("quote_symbols")
+}
+
+model QuoteRefreshRun {
+  id            String               @id @default(uuid()) @db.Uuid
+  status        QuoteRefreshStatus   @default(RUNNING)
+  quoteDate     DateTime             @map("quote_date") @db.Date
+  /// Competência reprecificada (o mês corrente), quando algum usuário a tinha.
+  repricedMonth DateTime?            @map("repriced_month") @db.Date
+  startedAt     DateTime             @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt    DateTime?            @map("finished_at") @db.Timestamptz(3)
+  errorMessage  String?              @map("error_message")
+  results       QuoteRefreshResult[]
+  dailyQuotes   DailyQuote[]
+
+  @@index([startedAt])
+  @@index([status])
+  @@map("quote_refresh_runs")
+}
+
+model QuoteRefreshResult {
+  id           BigInt            @id @default(autoincrement())
+  runId        String            @map("run_id") @db.Uuid
+  symbol       String
+  provider     String
+  status       QuoteUpdateStatus
+  valueBrl     Decimal?          @map("value_brl") @db.Decimal(24, 8)
+  errorCode    String?           @map("error_code")
+  errorMessage String?           @map("error_message")
+  fetchedAt    DateTime          @default(now()) @map("fetched_at") @db.Timestamptz(3)
+  run          QuoteRefreshRun   @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, symbol])
+  @@index([runId, status])
+  @@map("quote_refresh_results")
+}
+
+enum QuoteUpdateStatus {
+  SUCCESS
+  FAILED
+  SKIPPED
+}
+
+model PositionAllocation {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  positionId  String   @map("position_id") @db.Uuid
+  assetClass  String   @map("asset_class")
+  subclass    String
+  duration    String
+  weight      Decimal  @db.Decimal(12, 10)
+  // Rentabilidade da classificação (spec 079), pelo indexador da subclasse:
+  // % do CDI no pós-fixado (105 = 105% do CDI) e taxa ao ano no prefixado
+  // (12.5 = 12,5% a.a.). Opcional; exigida com o rendimento automático.
+  ratePercent Decimal? @map("rate_percent") @db.Decimal(9, 4)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  position    Position @relation(fields: [positionId, userId], references: [id, userId], onDelete: Cascade)
+
+  @@unique([positionId, assetClass, subclass, duration])
+  @@index([positionId])
+  @@map("position_allocations")
+}
+
+enum AllocationTargetScope {
+  ASSET_CLASS
+  CURRENCY
+  STRATEGY
+  CLASS_CURRENCY
+  FIXED_INCOME
+  VARIABLE_INCOME
+}
+
+model TargetPlan {
+  id               String             @id @default(uuid()) @db.Uuid
+  userId           String             @map("user_id") @db.Uuid
+  name             String
+  isActive         Boolean            @default(true) @map("is_active")
+  tolerancePercent Decimal            @default(2) @map("tolerance_percent") @db.Decimal(5, 2)
+  /// Início de "Tudo" na Visão geral e do histórico da Projeção (spec 140), dia 1 do mês. Nulo: a primeira
+  /// competência da conta.
+  periodStart      DateTime?          @map("period_start") @db.Date
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  targets          AllocationTarget[]
+
+  @@unique([id, userId])
+  @@index([userId])
+  @@map("target_plans")
+}
+
+model AllocationTarget {
+  id             String                @id @default(uuid()) @db.Uuid
+  userId         String                @map("user_id") @db.Uuid
+  planId         String                @map("plan_id") @db.Uuid
+  key            String
+  scope          AllocationTargetScope
+  primaryLabel   String                @map("primary_label")
+  secondaryLabel String?               @map("secondary_label")
+  percentage     Decimal               @db.Decimal(12, 10)
+  plan           TargetPlan            @relation(fields: [planId, userId], references: [id, userId], onDelete: Cascade)
+
+  @@unique([planId, key])
+  @@index([planId, scope])
+  @@map("allocation_targets")
+}
+
+// Desfazer das alterações de uma competência (spec 117): a fotografia do mês antes da
+// alteração, por dez minutos. Antes ficava na memória do processo e sumia entre instâncias.
+// Dado operacional, como `sessions`: fora do backup e do MCP. `entry` guarda `Decimal` e
+// `Date` codificados (`{"$decimal": ...}`, `{"$date": ...}`), e volta tipada.
+model PortfolioUndoEntry {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  entry     Json
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("portfolio_undo_entries")
+}
+
+// MCP somente leitura (spec 109): o Claude se conecta ao app por OAuth 2.1 (código +
+// PKCE). São tabelas de acesso, como `sessions`: ficam fora do backup. Os segredos
+// (código, acesso, renovação) nunca são guardados, só o hash SHA-256.
+model McpClient {
+  id           String                 @id @default(uuid()) @db.Uuid
+  name         String
+  redirectUris String[]               @map("redirect_uris")
+  /// SHA-256 do nome e dos endereços: o mesmo registro repetido devolve o mesmo cliente.
+  fingerprint  String                 @unique
+  createdAt    DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  connections  McpConnection[]
+  codes        McpAuthorizationCode[]
+
+  @@index([createdAt])
+  @@map("mcp_clients")
+}
+
+/// Uma autorização dada pelo usuário a um cliente: os tokens atuais e o fim dela.
+model McpConnection {
+  id                     String    @id @default(uuid()) @db.Uuid
+  userId                 String    @map("user_id") @db.Uuid
+  clientId               String    @map("client_id") @db.Uuid
+  /// Endereço do MCP a que o token serve (RFC 8707).
+  resource               String
+  scope                  String
+  accessTokenHash        String    @unique @map("access_token_hash")
+  accessExpiresAt        DateTime  @map("access_expires_at") @db.Timestamptz(3)
+  refreshTokenHash       String    @unique @map("refresh_token_hash")
+  /// As últimas renovações já trocadas (as 200 mais recentes): apresentada de novo, qualquer uma
+  /// revela token roubado e revoga a conexão.
+  usedRefreshTokenHashes String[]  @default([]) @map("used_refresh_token_hashes")
+  refreshExpiresAt       DateTime  @map("refresh_expires_at") @db.Timestamptz(3)
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastUsedAt             DateTime? @map("last_used_at") @db.Timestamptz(3)
+  revokedAt              DateTime? @map("revoked_at") @db.Timestamptz(3)
+  user                   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  client                 McpClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([clientId])
+  @@map("mcp_connections")
+}
+
+/// Código de autorização: uso único e 5 minutos, ligado ao cliente, ao endereço de
+/// retorno, ao `resource` e ao desafio PKCE.
+model McpAuthorizationCode {
+  id            String    @id @default(uuid()) @db.Uuid
+  codeHash      String    @unique @map("code_hash")
+  userId        String    @map("user_id") @db.Uuid
+  clientId      String    @map("client_id") @db.Uuid
+  redirectUri   String    @map("redirect_uri")
+  codeChallenge String    @map("code_challenge")
+  resource      String
+  scope         String
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  client        McpClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("mcp_authorization_codes")
+}

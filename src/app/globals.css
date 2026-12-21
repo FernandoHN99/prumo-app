@@ -1,0 +1,346 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-chart-up: var(--chart-up);
+  --color-chart-down: var(--chart-down);
+  --color-chart-saved: var(--chart-saved);
+  --color-chart-spent: var(--chart-spent);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-border: var(--warning-border);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+}
+
+:root {
+  color-scheme: dark;
+  --background: oklch(0.118 0.009 165);
+  --foreground: oklch(0.95 0.01 160);
+  --card: oklch(0.155 0.012 165);
+  --card-foreground: oklch(0.95 0.01 160);
+  --popover: oklch(0.155 0.012 165);
+  --popover-foreground: oklch(0.95 0.01 160);
+  --primary: oklch(0.79 0.15 158);
+  --primary-foreground: oklch(0.13 0.025 160);
+  --secondary: oklch(0.205 0.014 165);
+  --secondary-foreground: oklch(0.91 0.012 160);
+  --muted: oklch(0.19 0.012 165);
+  --muted-foreground: oklch(0.66 0.018 160);
+  --accent: oklch(0.205 0.025 160);
+  --accent-foreground: oklch(0.84 0.105 158);
+  --destructive: oklch(0.68 0.2 25);
+  /*
+   * Alta e queda nos gráficos e marcas (spec 038): azul e laranja da paleta
+   * Okabe-Ito, distinguíveis com daltonismo, no lugar de verde e vermelho.
+   */
+  --chart-up: #56b4e9;
+  --chart-down: #e69f00;
+  /*
+   * Recebimentos (spec 088, revisão de 2026-10-08): o que sobra em menta, a cor
+   * da marca, e o que sai em violeta, no lugar do laranja. Simulando protanopia,
+   * deuteranopia e tritanopia, o par fica com ΔE2000 de 41 a 49 (menta e laranja
+   * caem a 16-18 em protanopia e deuteranopia). Só Recebimentos usa; os gráficos
+   * de Investimentos seguem o azul e o laranja acima.
+   */
+  --chart-saved: oklch(0.79 0.15 158);
+  --chart-spent: oklch(0.7 0.17 305);
+  --border: oklch(0.255 0.014 165 / 0.72);
+  --input: oklch(0.255 0.014 165);
+  --ring: oklch(0.71 0.12 158);
+  --sidebar: oklch(0.105 0.009 165);
+  --sidebar-foreground: oklch(0.93 0.01 160);
+  --sidebar-primary: oklch(0.79 0.15 158);
+  --sidebar-primary-foreground: oklch(0.13 0.025 160);
+  --sidebar-accent: oklch(0.18 0.019 163);
+  --sidebar-accent-foreground: oklch(0.94 0.012 160);
+  --sidebar-border: oklch(0.22 0.012 165 / 0.76);
+  --sidebar-ring: oklch(0.71 0.12 158);
+  --success: oklch(0.24 0.055 158);
+  --success-foreground: oklch(0.82 0.13 158);
+  --warning: oklch(0.28 0.055 78);
+  --warning-foreground: oklch(0.82 0.13 78);
+  --warning-border: oklch(0.42 0.09 78);
+  --radius: 0.82rem;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    @apply scroll-smooth font-sans;
+    background: var(--background);
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    overflow-x: hidden;
+    font-feature-settings: "ss01" 1, "cv02" 1, "cv03" 1;
+  }
+
+  /* No toque, o arraste lateral não navega (spec 077): nem entre abas, nem no
+     histórico do navegador por excesso de rolagem. */
+  @media (pointer: coarse) {
+    html,
+    body {
+      overscroll-behavior-x: none;
+      /* O puxar para atualizar é o do app (spec 133), não o do navegador. */
+      overscroll-behavior-y: contain;
+    }
+  }
+
+  :where(button, a, [role="button"]) {
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  :where(button:not(:disabled), a):active {
+    opacity: 0.85;
+  }
+
+  ::selection {
+    background: color-mix(in oklch, var(--primary) 22%, transparent);
+  }
+}
+
+@layer components {
+  .app-canvas {
+    isolation: isolate;
+    padding-right: env(safe-area-inset-right, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-left: env(safe-area-inset-left, 0px);
+    background-image:
+      linear-gradient(oklch(1 0 0 / 0.012) 1px, transparent 1px),
+      linear-gradient(90deg, oklch(1 0 0 / 0.012) 1px, transparent 1px);
+    background-size: 48px 48px;
+  }
+
+  .app-canvas > header {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .ambient-glow {
+    border-radius: 999px;
+    background: radial-gradient(circle, oklch(0.72 0.14 158 / 0.14), transparent 68%);
+    filter: blur(22px);
+  }
+
+  .premium-panel {
+    border: 1px solid var(--border);
+    background: oklch(0.148 0.012 165 / 0.94);
+    box-shadow:
+      0 1px 0 oklch(1 0 0 / 0.025) inset,
+      0 24px 70px oklch(0.06 0.01 165 / 0.2);
+    animation: surface-enter 420ms cubic-bezier(0.23, 1, 0.32, 1) both;
+    transition:
+      border-color 160ms ease-out,
+      background-color 160ms ease-out;
+  }
+
+  .metric-card {
+    border: 1px solid var(--border);
+    background: oklch(0.148 0.012 165 / 0.84);
+    box-shadow: 0 1px 0 oklch(1 0 0 / 0.02) inset;
+    transition:
+      border-color 160ms ease-out,
+      background-color 160ms ease-out,
+      transform 160ms ease-out;
+  }
+
+  /*
+   * Todo card reage ao ponteiro do mesmo jeito: borda na cor primária e fundo um passo
+   * mais claro. Só os cards pequenos sobem 1px; painéis grandes não se movem, porque o
+   * deslocamento de uma seção inteira parece a página tremendo. Um transform no hover do painel
+   * nem teria efeito: o preenchimento da animação surface-enter mantém o transform do painel.
+   * Em telas de toque não há hover.
+   */
+  @media (hover: hover) {
+    .premium-panel:hover {
+      border-color: oklch(0.79 0.15 158 / 0.2);
+      background-color: oklch(0.16 0.014 165 / 0.95);
+    }
+
+    .metric-card:hover {
+      border-color: oklch(0.79 0.15 158 / 0.2);
+      background-color: oklch(0.16 0.014 165 / 0.9);
+      transform: translateY(-1px);
+    }
+  }
+
+  @media (hover: hover) and (prefers-reduced-motion: reduce) {
+    .metric-card:hover {
+      transform: none;
+    }
+  }
+}
+
+.month-progress {
+  animation: month-progress 900ms ease-in-out infinite;
+}
+
+@keyframes month-progress {
+  0% {
+    transform: translateX(-100%);
+  }
+
+  100% {
+    transform: translateX(400%);
+  }
+}
+
+@keyframes surface-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/*
+ * O Safari do iPhone amplia a página ao focar um campo com texto menor que
+ * 16 px. Em telas de toque, os campos de texto usam 16 px (spec 031). Fora das
+ * camadas do Tailwind, esta regra vence os utilitários de tamanho de texto; só
+ * escapa o campo em destaque (`data-featured`, 18 px, spec 128).
+ */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [data-featured]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  /* O painel de um gráfico (título e legenda junto dele) não é selecionável no
+     toque (spec 128): o toque longo que escapa do gráfico não marca texto. */
+  :has(> [data-chart-frame]) {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+}
+
+/*
+ * Gráficos sem o contorno de foco ao clicar (spec 038): o Recharts torna a
+ * área e as fatias focáveis, e o clique deixava um retângulo em volta.
+ */
+.recharts-wrapper:focus,
+.recharts-wrapper :focus,
+.recharts-wrapper :focus-visible {
+  outline: none;
+}
+
+/* Escala do celular (spec 132). No computador, os tamanhos de sempre. Abaixo de `sm`:
+   12 px é o mínimo (rótulos, selos e eixos), 14 px o texto de apoio e 16 px os itens,
+   campos e menu; botões e abas 15 px, com 40 px de altura. */
+:root {
+  --fs-9: 9px;
+  --fs-10: 10px;
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+}
+
+@media (max-width: 39.999rem) {
+  :root {
+    --fs-9: 12px;
+    --fs-10: 12px;
+    --fs-11: 14px;
+    --fs-12: 14px;
+    --fs-13: 16px;
+    --text-xs: 0.875rem;
+    --text-sm: 1rem;
+  }
+
+  /* Fora das camadas do Tailwind, para valer sobre o tamanho escrito em cada tela. */
+  button:not(.nav-row, .seg),
+  [role="tab"]:not(.seg),
+  [role="option"],
+  [role="menuitem"] {
+    font-size: 15px;
+  }
+
+  button:not(.nav-row, .seg, [role="switch"], [role="checkbox"], [role="radio"]),
+  [role="tab"]:not(.seg),
+  [role="option"],
+  [role="menuitem"] {
+    min-height: 40px;
+  }
+
+  /* Grupos de seleção compactos (filtros de gráficos): menores que os botões comuns. */
+  html .p-0\.5 > button {
+    min-height: 0;
+    font-size: 14px;
+  }
+
+  button:has(> svg:only-child) {
+    min-width: 40px;
+  }
+
+  /* Rótulos desenhados em SVG com tamanho por atributo. */
+  svg text:is([font-size="9"], [font-size="10"], [font-size="11"]) {
+    font-size: 12px;
+  }
+
+  /* Rótulos dos eixos: o Recharts recebe o tamanho por atributo, que não lê variável. */
+  .recharts-cartesian-axis-tick text,
+  text.recharts-cartesian-axis-tick-value {
+    font-size: 12px;
+  }
+}

@@ -1,0 +1,24 @@
+import { DIET_READ_TOOLS, DIET_WRITE_TOOLS } from "@/modules/mcp/application/diet-tools";
+import { HEALTH_READ_TOOLS, HEALTH_WRITE_TOOLS } from "@/modules/mcp/application/health-tools";
+import { PLANNING_READ_TOOLS } from "@/modules/mcp/application/planning-tools";
+import type { ToolDefinition } from "@/modules/mcp/application/tool-kit";
+import { READ_TOOLS } from "@/modules/mcp/application/tools";
+import { FAMILY_WRITE_TOOLS } from "@/modules/mcp/application/write-tools-family";
+import { INCOME_WRITE_TOOLS } from "@/modules/mcp/application/write-tools-income";
+import { INVESTMENT_WRITE_TOOLS } from "@/modules/mcp/application/write-tools-investments";
+
+// Todas as ferramentas do servidor MCP, na ordem em que aparecem em tools/list. As de escrita (spec 111)
+// só são listadas e só executam para conexões com o escopo `escrita`. Gastos familiares, Recebimentos
+// (com as horas extras) Saúde (spec 120) e Dieta (spec 137) exigem a área ligada em cada chamada, como a Previdência e a Projeção
+// (spec 127, só leitura).
+export const TOOLS: readonly ToolDefinition[] = [
+  ...READ_TOOLS,
+  ...PLANNING_READ_TOOLS,
+  ...HEALTH_READ_TOOLS,
+  ...DIET_READ_TOOLS,
+  ...INVESTMENT_WRITE_TOOLS,
+  ...FAMILY_WRITE_TOOLS,
+  ...INCOME_WRITE_TOOLS,
+  ...HEALTH_WRITE_TOOLS,
+  ...DIET_WRITE_TOOLS,
+];

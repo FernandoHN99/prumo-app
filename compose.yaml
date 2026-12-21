@@ -1,0 +1,146 @@
+# Ambiente local completo do Prumo (docs/desenvolvimento-local.md). O app roda fora do Docker,
+# com `pnpm dev`; aqui ficam os serviços que ele usa, no lugar dos da nuvem:
+#
+#   postgres     Postgres 18, no lugar do Neon                          127.0.0.1:5432
+#   storage      MinIO (API S3), no lugar do Cloudflare R2              127.0.0.1:9000 (console :9001)
+#   storage-init cria o bucket local e termina
+#   mail         Mailpit (SMTP e caixa de entrada), no lugar do Resend   SMTP :1025, caixa http://127.0.0.1:8025
+#   gemini       Gemini falso, para a leitura de holerites sem chave     127.0.0.1:4010 (perfil "ia")
+#   app          o próprio Prumo (`pnpm dev`) dentro do Docker           http://localhost:3000 (perfil "app")
+#
+#   docker compose up -d                       só os serviços; o app roda com `pnpm dev` no macOS
+#   docker compose --profile app up -d         os serviços e o app, tudo no Docker
+#   docker compose --profile ia up -d          também o Gemini falso (some os perfis: --profile app --profile ia)
+#   docker compose down                   para, mantendo os dados
+#   docker compose down -v                para e apaga os dados locais
+#
+# Todas as portas ficam presas ao 127.0.0.1: nada fica exposto na rede.
+name: prumo
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: prumo-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-prumo}
+      POSTGRES_USER: ${POSTGRES_USER:-prumo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-prumo_local}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-prumo} -d ${POSTGRES_DB:-prumo}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - postgres_data:/var/lib/postgresql
+
+  # A MinIO deixou de publicar a imagem gratuita no fim de 2025; esta é a build gratuita da Chainguard,
+  # do mesmo servidor. O adaptador do R2 (src/modules/documents/infrastructure/storage/r2.ts) fala S3
+  # com assinatura SigV4, então só muda o endereço (R2_ENDPOINT).
+  storage:
+    image: cgr.dev/chainguard/minio:latest
+    container_name: prumo-storage
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${LOCAL_STORAGE_USER:-prumo}
+      MINIO_ROOT_PASSWORD: ${LOCAL_STORAGE_PASSWORD:-prumo_local_secret}
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - storage_data:/data
+
+  storage-init:
+    image: cgr.dev/chainguard/minio:latest
+    container_name: prumo-storage-init
+    depends_on:
+      storage:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        mc alias set local http://storage:9000 "$${MINIO_USER}" "$${MINIO_PASSWORD}" &&
+        mc mb --ignore-existing "local/$${BUCKET}"
+    environment:
+      MINIO_USER: ${LOCAL_STORAGE_USER:-prumo}
+      MINIO_PASSWORD: ${LOCAL_STORAGE_PASSWORD:-prumo_local_secret}
+      BUCKET: ${LOCAL_STORAGE_BUCKET:-prumo-local}
+
+  mail:
+    image: axllent/mailpit:latest
+    container_name: prumo-mail
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+    environment:
+      MP_MAX_MESSAGES: 500
+
+  gemini:
+    profiles: ["ia"]
+    image: node:24-alpine
+    container_name: prumo-gemini
+    restart: unless-stopped
+    command: ["node", "/app/fake-gemini.mjs"]
+    environment:
+      HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:4010:4010"
+    volumes:
+      - ./tests/support/fake-gemini.mjs:/app/fake-gemini.mjs:ro
+
+  # O app inteiro no Docker: o código vem da pasta do projeto (as edições recarregam a tela), e as
+  # dependências, o cache do pnpm (--store-dir) e o build ficam em volumes próprios, para não misturar binários do Linux com os do macOS.
+  # Lê o `.env.local` e troca só os endereços: dentro do Docker, os serviços se chamam pelo nome.
+  app:
+    profiles: ["app"]
+    image: node:24.20.0-alpine
+    container_name: prumo-app
+    working_dir: /app
+    command:
+      - sh
+      - -c
+      - >
+        corepack enable &&
+        pnpm install --frozen-lockfile --store-dir /pnpm-store &&
+        pnpm exec prisma migrate deploy &&
+        pnpm dev --hostname 0.0.0.0 --port 3000
+    env_file:
+      - path: .env.local
+        required: false
+    environment:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      WATCHPACK_POLLING: "true"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-prumo}:${POSTGRES_PASSWORD:-prumo_local}@postgres:5432/${POSTGRES_DB:-prumo}?schema=public
+      R2_ENDPOINT: http://storage:9000
+      SMTP_URL: smtp://mail:1025
+      GEMINI_API_BASE: ${DOCKER_GEMINI_API_BASE:-}
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      storage-init:
+        condition: service_completed_successfully
+      mail:
+        condition: service_started
+    volumes:
+      - .:/app
+      - app_node_modules:/app/node_modules
+      - app_next:/app/.next
+      - pnpm_store:/pnpm-store
+
+volumes:
+  postgres_data:
+  storage_data:
+  app_node_modules:
+  app_next:
+  pnpm_store:

@@ -1,0 +1,22 @@
+name: Privacidade
+
+# Segredos no código (docs/privacidade.md). A lista de termos pessoais fica fora do
+# repositório, então o CI confere só chaves e tokens; os termos são barrados no hook local.
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        run: |
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner --verbose
