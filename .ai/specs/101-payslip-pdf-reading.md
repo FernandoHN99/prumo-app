@@ -1,5 +1,7 @@
 # 101 — Leitura do holerite em PDF
 
+> **Removida pela [spec 143](143-no-in-app-ai-photo-delete-mcp-parity.md) (2026-12-21):** o app não chama mais IA; o padrão fica registrado lá. Texto histórico abaixo.
+
 Estado: implementada e conferida localmente em 2026-11-03, sem commit nem publicação.
 Fatia 3 do plano em [Leitura de documentos com IA e ajustes de Recebimentos](../context/document-ai-plan.md);
 falta a chamada real ao Gemini, que precisa da chave do usuário (ver "O que depende do usuário").

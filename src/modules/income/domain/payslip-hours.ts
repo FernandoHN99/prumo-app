@@ -1,24 +1,19 @@
 import type { Competence } from "@/lib/competence";
-import { addCompetenceMonths } from "@/lib/competence";
 import type { Cents } from "@/lib/money";
 import type { HourKind } from "@/modules/income/domain/income-hours";
 import {
   categoryPercent,
   OVERTIME_CATEGORIES,
   OVERTIME_PAY_KINDS,
-  PAY_KIND_PERCENT,
   type Hours,
   type OvertimeCategory,
   type OvertimePayKind,
   type OvertimeRule,
   type PaymentLine,
 } from "@/modules/income/domain/overtime";
-import type { OvertimeLine, PayslipPreview } from "@/modules/income/domain/payslip-document";
 
-// As horas extras que um holerite lido pagou e em que meses de trabalho elas
-// entram (spec 101). O holerite não diz de qual mês são as horas: o app só
-// sugere (o mês anterior primeiro, depois os mais antigos em aberto) e o usuário
-// confere e ajusta na tela antes de gravar. Horas em centésimos.
+// As horas extras que um holerite pagou e em que meses de trabalho elas entram (specs 101 e 105). O holerite não diz de
+// qual mês são as horas: o usuário decide na tela antes de gravar. Horas em centésimos.
 
 export type KindHours = Record<OvertimePayKind, Hours>;
 
@@ -27,33 +22,6 @@ export const emptyKindHours = (): KindHours => ({ OVERTIME_50: 0, OVERTIME_75: 0
 export const kindTotal = (hours: KindHours): Hours => OVERTIME_PAY_KINDS.reduce((sum, kind) => sum + hours[kind], 0);
 
 const KIND_OF_PERCENT: Record<number, OvertimePayKind | undefined> = { 50: "OVERTIME_50", 75: "OVERTIME_75", 100: "OVERTIME_100" };
-
-/** As horas extras de um holerite por adicional, e as linhas cujo adicional não deu para saber. */
-export function payslipHoursByKind(lines: readonly OvertimeLine[]): { byKind: KindHours; unknown: OvertimeLine[] } {
-  const byKind = emptyKindHours();
-  const unknown: OvertimeLine[] = [];
-
-  for (const line of lines) {
-    const kind = line.percent === null ? undefined : KIND_OF_PERCENT[line.percent];
-
-    if (kind) {
-      byKind[kind] += line.hours;
-    } else {
-      unknown.push(line);
-    }
-  }
-
-  return { byKind, unknown };
-}
-
-/** "10 h a 50% e 4 h a 75%": as horas do holerite agrupadas por adicional, do menor ao maior. */
-export function describeOvertime(lines: readonly OvertimeLine[]): string {
-  const { byKind } = payslipHoursByKind(lines);
-  const hours = (value: Hours) => `${(value / 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} h`;
-  return OVERTIME_PAY_KINDS.filter((kind) => byKind[kind] > 0)
-    .map((kind) => `${hours(byKind[kind])} a ${PAY_KIND_PERCENT[kind]}%`)
-    .join(" e ");
-}
 
 /** As horas a pagar de um mês por adicional, pela regra dele. Faixas com outro percentual contam só no total. */
 export function expectedByKind(payableByCategory: Record<OvertimeCategory, Hours>, rule: OvertimeRule): KindHours {
@@ -151,107 +119,4 @@ export function unassignedPayslipHours(
     .sort((a, b) => b.paymentMonth.localeCompare(a.paymentMonth));
 }
 
-/** Preferência: das horas mais bem pagas às menos, para as raras ocuparem o lugar certo primeiro. */
-const KIND_ORDER: readonly OvertimePayKind[] = ["OVERTIME_100", "OVERTIME_75", "OVERTIME_50"];
-
-/**
- * Sugere em que meses de trabalho entram as horas do holerite `paymentMonth`.
- * Só entram meses anteriores ao do holerite. Ordem: o mês anterior (o esperado)
- * e depois os mais antigos. Passos: (0) um adicional que paga exatamente as horas
- * em aberto do mês esperado vai para ele; (1) cada adicional nos meses que o
- * esperavam; (2) o que sobrar, em qualquer mês com horas em aberto, no
- * adicional que o holerite pagou. O resto fica sem mês (`unassigned`).
- */
-export function allocatePayslipHours({
-  paymentMonth,
-  hours,
-  months,
-}: {
-  paymentMonth: Competence;
-  hours: KindHours;
-  months: readonly AllocationMonth[];
-}): { allocations: Allocation[]; unassigned: KindHours } {
-  const expectedMonth = addCompetenceMonths(paymentMonth, -1);
-  const candidates = months
-    .filter((month) => month.month < paymentMonth)
-    .sort((a, b) => (a.month === expectedMonth ? -1 : b.month === expectedMonth ? 1 : a.month.localeCompare(b.month)));
-  const remaining: KindHours = { ...hours };
-  const given = new Map<Competence, KindHours>(candidates.map((month) => [month.month, emptyKindHours()]));
-
-  const openTotal = (month: AllocationMonth) => Math.max(0, month.payable - kindTotal(month.paid) - kindTotal(given.get(month.month)!));
-  const give = (month: AllocationMonth, kind: OvertimePayKind, amount: Hours) => {
-    const take = Math.min(amount, remaining[kind], openTotal(month));
-    given.get(month.month)![kind] += take;
-    remaining[kind] -= take;
-  };
-
-  // 0. O holerite pagou exatamente as horas em aberto do mês esperado, em um só adicional.
-  const expected = candidates.find((month) => month.month === expectedMonth);
-  if (expected && openTotal(expected) > 0) {
-    const exact = KIND_ORDER.find((kind) => remaining[kind] === openTotal(expected));
-    if (exact) give(expected, exact, remaining[exact]);
-  }
-
-  // 1. Cada adicional nos meses que o esperavam.
-  for (const kind of KIND_ORDER) {
-    for (const month of candidates) {
-      give(month, kind, Math.max(0, month.expected[kind] - month.paid[kind] - given.get(month.month)![kind]));
-    }
-  }
-
-  // 2. O que sobrou, em qualquer mês com horas em aberto, no adicional que o holerite pagou.
-  for (const kind of KIND_ORDER) {
-    for (const month of candidates) {
-      give(month, kind, remaining[kind]);
-    }
-  }
-
-  return {
-    allocations: candidates
-      .map((month) => ({ month: month.month, hours: given.get(month.month)! }))
-      .filter((allocation) => kindTotal(allocation.hours) > 0)
-      .sort((a, b) => a.month.localeCompare(b.month)),
-    unassigned: remaining,
-  };
-}
-
 export type HourRecordInput = { kind: HourKind; hours: Hours; amountCents: Cents };
-
-/** Junta a transcrição de dois holerites do mesmo mês (salário e férias, por exemplo): as extras somam por adicional. */
-export function mergeHourRecords(current: readonly HourRecordInput[], added: readonly HourRecordInput[]): HourRecordInput[] {
-  const merged = new Map<HourKind, HourRecordInput>(current.map((record) => [record.kind, { ...record }]));
-
-  for (const record of added) {
-    const existing = merged.get(record.kind);
-    // As horas normais não somam: valem as do primeiro holerite que as trouxe.
-    if (!existing) merged.set(record.kind, { ...record });
-    else if (record.kind !== "NORMAL") merged.set(record.kind, { ...existing, hours: existing.hours + record.hours, amountCents: existing.amountCents + record.amountCents });
-  }
-
-  return [...merged.values()];
-}
-
-/**
- * A transcrição das horas do holerite (spec 094): as horas normais e as extras
- * de cada adicional, com o valor da linha sem o DSR. Dá o valor exato da hora normal.
- */
-export function payslipHourRecords(hours: PayslipPreview["hours"]): HourRecordInput[] {
-  const records: HourRecordInput[] = [];
-
-  if (hours.normal) {
-    records.push({ kind: "NORMAL", hours: hours.normal.hours, amountCents: hours.normal.amountCents });
-  }
-
-  const byKind = new Map<HourKind, HourRecordInput>();
-
-  for (const line of hours.overtime) {
-    const kind = line.percent === null ? undefined : KIND_OF_PERCENT[line.percent];
-    if (!kind) continue;
-    const entry = byKind.get(kind) ?? { kind, hours: 0, amountCents: 0 };
-    entry.hours += line.hours;
-    entry.amountCents += line.amountCents;
-    byKind.set(kind, entry);
-  }
-
-  return [...records, ...OVERTIME_PAY_KINDS.flatMap((kind) => byKind.get(kind) ?? [])];
-}

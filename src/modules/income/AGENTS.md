@@ -48,14 +48,11 @@ No menu, Gastos familiares aparece dentro de Renda, mas é outro módulo, com co
   FGTS, reembolso, venda...), sempre positiva. Soma nas Entradas e fica fora do bruto, da
   Previdência e das horas extras; não use um holerite "Outro" para isso. A lista
   do mês só é trocada quando `entries` vem em `IncomeMonthInput`.
-- Leitura do holerite em PDF ([spec 101](../../../.ai/specs/101-payslip-pdf-reading.md)): a IA só
-  transcreve (`domain/payslip-document.ts`); tudo que decide, confere e classifica é código, e a prévia só
-  preenche o formulário do mês, que o usuário revisa e salva. `payslip-merge.ts` fica sem zod porque
-  roda no navegador. Não grave nada a partir da leitura sem a ação do usuário, e não mande ao provedor
-  nada além do texto sem dados pessoais (`redactPayslipText`).
+- Holerite em PDF: só se **anexa** ([spec 103](../../../.ai/specs/103-income-document-attachments.md)); o app não lê nem envia o PDF a IA
+  ([spec 143](../../../.ai/specs/143-no-in-app-ai-photo-delete-mcp-parity.md)). A transcrição linha a linha entra pelo MCP (`salvar_holerite_detalhado`).
 - Horas pagas pelo holerite ([spec 102](../../../.ai/specs/102-payslip-overtime-hours.md), tela revista na
   [105](../../../.ai/specs/105-receipt-with-paid-hours.md)): o holerite não diz de que mês de trabalho são as
-  horas; o app só sugere (`allocatePayslipHours`) e o usuário decide na aba do recebimento. A gravação
+  horas; o usuário decide na aba do recebimento. A gravação
   (`applyPayslipHours`) substitui a distribuição do mesmo holerite e nunca toca nos de outros.
 - PDFs anexados ([spec 103](../../../.ai/specs/103-income-document-attachments.md)): o arquivo fica no
   armazenamento privado e só sai por `GET /api/recebimentos/documentos/{id}`; nunca exponha o endereço

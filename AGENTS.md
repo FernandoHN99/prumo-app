@@ -35,6 +35,8 @@ mexer); o índice e o estado de cada spec, em `.ai/specs/README.md`. Em resumo
 - As telas se atualizam sozinhas quando os dados mudam fora delas (MCP, outro aparelho): marca de mudança por usuário
   (`user_change_marks`, gatilhos no banco), `GET /api/live` e `LiveRefresh` no `AppFrame`
   ([spec 122](.ai/specs/122-live-refresh.md), no ar desde 2026-12-07).
+- O app não chama IA: a leitura de holerite pelo Gemini saiu na [spec 143](.ai/specs/143-no-in-app-ai-photo-delete-mcp-parity.md)
+  (2026-12-21, na `dev` local) e a IA trabalha só pelo MCP; o padrão desacoplado antigo está guardado na spec.
 - As cotações vêm só do job agendado (`pnpm quotes:sync`); a abertura do app não
   consulta provedores.
 - O Claude lê os dados do app por um MCP, com consentimento OAuth em `/autorizar`

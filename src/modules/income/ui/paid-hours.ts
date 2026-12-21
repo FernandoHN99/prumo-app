@@ -1,7 +1,6 @@
-import { addCompetenceMonths, type Competence } from "@/lib/competence";
+import { type Competence } from "@/lib/competence";
 import { formatHoursInput, OVERTIME_PAY_KINDS, parseHoursInput, type Hours, type OvertimePayKind } from "@/modules/income/domain/overtime";
 import {
-  allocatePayslipHours,
   emptyKindHours,
   kindTotal,
   paymentCandidates,
@@ -23,49 +22,12 @@ const cell = (hours: Hours) => (hours > 0 ? formatHoursInput(hours) : "");
 export const openHours = (month: AllocationMonth): Hours => Math.max(0, month.payable - kindTotal(month.paid));
 
 /**
- * O mês que fica com as horas que nenhum mês pedia: o esperado (o anterior ao do recebimento), se foi
- * declarado; senão o declarado mais recente. Sem nenhum mês declarado, não há onde pôr as horas.
+ * A grade ao abrir o recebimento: o que ele já tem registrado, por mês de trabalho e adicional. Só entram meses de
+ * trabalho declarados.
  */
-export function overflowMonth(candidates: readonly AllocationMonth[], paymentMonth: Competence): Competence | null {
-  const expected = addCompetenceMonths(paymentMonth, -1);
-  if (candidates.some((month) => month.month === expected)) return expected;
-  return candidates.map((month) => month.month).sort().at(-1) ?? null;
-}
-
-/**
- * A grade ao abrir o recebimento: com um holerite lido, a sugestão de distribuição das horas que ele
- * pagou (o mês anterior primeiro, depois os mais antigos); sem ele, o que o recebimento já tem
- * registrado. Só entram meses de trabalho declarados.
- *
- * As horas que o holerite pagou além de tudo o que os meses declarados pedem não se perdem: ficam no
- * mês esperado (`overflowMonth`), e a tabela as marca como "além do declarado".
- */
-export function buildPaidHoursGrid({
-  workMonths,
-  paymentMonth,
-  pdfHours,
-}: {
-  workMonths: readonly WorkMonthForPayment[];
-  paymentMonth: Competence;
-  /** As horas que o holerite pagou por adicional, se há um lido. */
-  pdfHours: KindHours | null;
-}): PaidHoursGrid {
+export function buildPaidHoursGrid({ workMonths, paymentMonth }: { workMonths: readonly WorkMonthForPayment[]; paymentMonth: Competence }): PaidHoursGrid {
   const candidates = paymentCandidates(workMonths, paymentMonth);
-  let given: Map<string, KindHours>;
-
-  if (pdfHours && kindTotal(pdfHours) > 0) {
-    const { allocations, unassigned } = allocatePayslipHours({ paymentMonth, hours: pdfHours, months: candidates });
-    given = new Map(allocations.map((allocation) => [allocation.month, { ...allocation.hours }]));
-    const target = overflowMonth(candidates, paymentMonth);
-
-    if (target && kindTotal(unassigned) > 0) {
-      const hours = given.get(target) ?? emptyKindHours();
-      for (const kind of OVERTIME_PAY_KINDS) hours[kind] += unassigned[kind];
-      given.set(target, hours);
-    }
-  } else {
-    given = registeredPayments(workMonths, paymentMonth);
-  }
+  const given = registeredPayments(workMonths, paymentMonth);
 
   return Object.fromEntries(candidates.map((month) => [month.month, Object.fromEntries(OVERTIME_PAY_KINDS.map((kind) => [kind, cell(given.get(month.month)?.[kind] ?? 0)]))]));
 }

@@ -25,7 +25,7 @@ O contexto de descoberta e trabalho dos agentes está em
   ambiente e o que fica na pasta privada `.private/`; valores de exemplo e o hook
   de commit. Leitura obrigatória para agentes.
 - [Desenvolvimento local](desenvolvimento-local.md): o app inteiro na máquina com
-  Docker (Postgres, MinIO no lugar do R2, Mailpit no lugar do Resend, Gemini falso).
+  Docker (Postgres, MinIO no lugar do R2, Mailpit no lugar do Resend).
 - [Configuração](configuracao.md): todas as variáveis de ambiente, a primeira
   instalação e os segredos.
 - [Fluxo de trabalho com IA](ai-workflow.md): a skill `new-task`, uso do

@@ -14,26 +14,17 @@ import { formatAmountInput, formatCents, MAX_AMOUNT_CENTS, parseSignedAmountInpu
 import { cn } from "@/lib/utils";
 import type { OvertimeView } from "@/modules/income/application/get-overtime-view";
 import type { IncomeMonth } from "@/modules/income/domain/income";
-import type { PayslipRead } from "@/modules/income/application/payslip-import";
-import { formatHours, PAY_KIND_PERCENT } from "@/modules/income/domain/overtime";
-import type { PayslipWarning } from "@/modules/income/domain/payslip-document";
-import { sameStatement } from "@/modules/income/domain/payslip-statement";
+import { formatHours } from "@/modules/income/domain/overtime";
 import {
-  emptyKindHours,
   kindTotal,
-  mergeHourRecords,
   paymentCandidates,
-  payslipHourRecords,
-  payslipHoursByKind,
   registeredPayments,
-  type HourRecordInput,
-  type KindHours,
   type WorkMonthForPayment,
 } from "@/modules/income/domain/payslip-hours";
-import { OVERTIME_PAY_KINDS } from "@/modules/income/domain/overtime";
 import { buildPaidHoursGrid, distributedHours, gridAllocations, hasInvalidCell, type PaidHoursGrid } from "@/modules/income/ui/paid-hours";
 import { PaidHoursPanel } from "@/modules/income/ui/paid-hours-panel";
 import { IncomeLinesSection } from "@/modules/income/ui/income-lines-section";
+import type { StoredDocument } from "@/modules/income/application/income-documents";
 import { PayslipStatements, statementPayload, type StatementDraft } from "@/modules/income/ui/payslip-statements";
 import {
   changeLineType,
@@ -46,7 +37,6 @@ import {
   linesPayload,
   moveWholeMonthLines,
   newLine,
-  payslipKindOf,
   suggestedType,
   type LineDraft,
   type LineType,
@@ -54,7 +44,6 @@ import {
 import { MoneyInput, PreviewRow } from "@/modules/income/ui/month-fields";
 import { DeclarationPanel, useOvertimeDeclaration } from "@/modules/income/ui/overtime-declaration";
 import type { AttachedSheet } from "@/modules/income/ui/overtime-entry-parts";
-import { applyPayslipRead } from "@/modules/income/ui/payslip-apply";
 import { PayslipPdfButton } from "@/modules/income/ui/payslip-pdf-button";
 import { backdropClass, Field, highlightedButtonClass, primaryButtonClass, secondaryButtonClass } from "@/modules/portfolio/ui/edit-dialogs";
 
@@ -69,8 +58,6 @@ export type MonthTab = "lancamento" | "lancadas" | "pagas";
 export type UndoArea = "income" | "overtime";
 
 export type MonthDialogTarget = { mode: "create"; month: string } | { mode: "edit"; month: IncomeMonth; opened?: "picked" };
-
-type PdfReport = { notes: string[]; warnings: PayslipWarning[]; model: string };
 
 /** Um PDF anexado ao mês no formulário; `saved` é o que já estava ligado ao mês, e o resto entra ao salvar. */
 type Attachment = { id: string; name: string; sizeBytes: number; saved: boolean };
@@ -147,13 +134,9 @@ function amountText(cents: Cents | null) {
   return cents === null ? "" : formatAmountInput(cents);
 }
 
-/** As horas extras de um holerite lido: por adicional, as de adicional desconhecido e a transcrição para o valor da hora. */
-function hoursOfRead(read: PayslipRead) {
-  const { byKind, unknown } = payslipHoursByKind(read.preview.hours.overtime);
-  return { byKind, unknown, records: payslipHourRecords(read.preview.hours) };
-}
 
-const addKinds = (a: KindHours, b: KindHours): KindHours => ({ OVERTIME_50: a.OVERTIME_50 + b.OVERTIME_50, OVERTIME_75: a.OVERTIME_75 + b.OVERTIME_75, OVERTIME_100: a.OVERTIME_100 + b.OVERTIME_100 });
+
+
 
 /** A empresa do último holerite da lista, para sugerir nas linhas novas. */
 function lastEmployer(lines: readonly LineDraft[]) {
@@ -185,7 +168,6 @@ function MonthForm({
   // O que o formulário tem ao abrir: o mês como está. A leitura de um holerite em PDF é um botão aqui dentro.
   const baseMonth = target.mode === "edit" ? target.month.month : target.month;
   const [month, setMonth] = useState(baseMonth);
-  const [report, setReport] = useState<PdfReport | null>(null);
   // Os PDFs anexados: os do mês e o que a leitura acabou de guardar (spec 103).
   const [attachments, setAttachments] = useState<Attachment[]>(() => editing?.documents.map((document) => ({ ...document, saved: true })) ?? []);
   const [removedDocuments, setRemovedDocuments] = useState<string[]>([]);
@@ -214,11 +196,7 @@ function MonthForm({
     rule: entry.rule,
     payments: entry.payments.map((payment) => ({ paymentMonth: payment.paymentMonth, lines: payment.lines })),
   }));
-  // As horas extras que este recebimento pagou (spec 105): o que o holerite lido pagou e a grade por mês de trabalho.
-  const [pdfHours, setPdfHours] = useState<KindHours | null>(null);
-  const [pdfUnknown, setPdfUnknown] = useState<PayslipRead["preview"]["hours"]["overtime"]>([]);
-  const [hourRecords, setHourRecords] = useState<HourRecordInput[]>([]);
-  const [grid, setGrid] = useState<PaidHoursGrid>(() => (isCompetence(baseMonth) ? buildPaidHoursGrid({ workMonths, paymentMonth: baseMonth, pdfHours: null }) : {}));
+  const [grid, setGrid] = useState<PaidHoursGrid>(() => (isCompetence(baseMonth) ? buildPaidHoursGrid({ workMonths, paymentMonth: baseMonth }) : {}));
   const [registeredHours] = useState(() => (isCompetence(baseMonth) ? [...registeredPayments(workMonths, baseMonth).values()].reduce((sum, hours) => sum + kindTotal(hours), 0) : 0));
   const [requestId] = useState(() => randomId());
   const [error, setError] = useState<string | null>(null);
@@ -250,78 +228,16 @@ function MonthForm({
   const changeType = (key: string, type: LineType) => setLines((current) => current.map((line) => (line.key === key ? changeLineType(line, type, lineContext()) : line)));
   const addLine = () => setLines((current) => [...current, newLine(suggestedType(current), { ...lineContext(), key: randomId() })]);
 
-  const applyRead = (read: PayslipRead) => {
-    const applied = applyPayslipRead({
-      read,
-      editingMonth: editing ? editing.month : null,
-      month,
-      payslips: lines.filter((line) => familyOf(line.type) === "payslip").map((line) => ({ kind: payslipKindOf(line.type), gross: line.gross })),
-      employers,
-    });
+  // O PDF guardado entra na lista se ainda não tem mês, ou já é deste (e ainda não está na lista).
+  const attachStored = (stored: StoredDocument) => {
+    setPdfError(null);
 
-    if (!applied.ok) {
-      setPdfError(applied.message);
+    if (stored.month !== null && stored.month !== month) {
+      setPdfError(`Este PDF já está anexado ao mês ${formatCompetenceLong(stored.month)}.`);
       return;
     }
 
-    // As horas digitadas são de um mês de trabalho: o PDF de outro mês não as leva junto.
-    const typedFor = declaration.draft.month;
-    const otherMonth = isCompetence(typedFor) && applied.month !== typedFor;
-
-    if (otherMonth && declaration.changed && !window.confirm(`O holerite é de ${formatCompetenceLong(applied.month)}. As horas lançadas digitadas para ${formatCompetenceLong(typedFor)}, ainda não salvas, serão descartadas. Continuar?`)) return;
-
-    setPdfError(null);
-    setMonth(applied.month);
-    if (otherMonth) declaration.reset(applied.month);
-    else declaration.moveTo(applied.month);
-    setLines((current) => [
-      ...current,
-      ...applied.added.map((row) =>
-        lineFromPayslip({
-          key: randomId(),
-          kind: row.kind,
-          label: null,
-          employer: row.employer,
-          startsOn: row.startsOn,
-          endsOn: row.endsOn,
-          grossCents: row.grossCents,
-          netCents: row.netCents,
-          prorated: false,
-          taxable: row.taxable,
-        }),
-      ),
-    ]);
-    setReport({ notes: applied.notes, warnings: applied.warnings, model: read.model });
-
-    // As horas pagas entram só se o holerite acrescentou linhas ao mês; a grade é refeita pela sugestão.
-    if (applied.added.length > 0) {
-      const extra = hoursOfRead(read);
-      const total = addKinds(pdfHours ?? emptyKindHours(), extra.byKind);
-      const nextHours = kindTotal(total) > 0 ? total : null;
-      setPdfHours(nextHours);
-      setPdfUnknown((current) => [...current, ...extra.unknown]);
-      setHourRecords((current) => mergeHourRecords(current, extra.records));
-      // A sugestão conta as horas deste mês ainda não salvas.
-      if (isCompetence(applied.month)) setGrid(buildPaidHoursGrid({ workMonths: otherMonth ? workMonths : payableMonths, paymentMonth: applied.month, pdfHours: nextHours }));
-    }
-
-    // A transcrição entra mesmo quando os valores do PDF já estavam lançados (preencher um mês antigo). O mesmo
-    // holerite substitui o anterior, aqui e no servidor.
-    const transcription = read.preview.statement;
-    if (transcription.lines.length > 0) {
-      const draft: StatementDraft = { ...transcription, sourceName: read.document?.name ?? null, key: randomId(), saved: false, month: applied.month };
-      // O gravado que ela substitui sai junto: remover a nova depois não o traz de volta.
-      const replaced = statements.filter((item) => item.saved && sameStatement(draft, item)).map((item) => item.key);
-      setRemovedStatements((current) => [...current, ...replaced]);
-      // Um PDF de outro mês lido antes, e ainda não gravado, não vai junto para este.
-      setStatements((current) => [...current.filter((item) => (item.saved || item.month === applied.month) && !sameStatement(draft, item)), draft]);
-    }
-
-    // O PDF guardado entra na lista se ainda não tem mês, ou já é deste (e ainda não está na lista).
-    const stored = read.document;
-    if (stored && (stored.month === null || stored.month === applied.month)) {
-      setAttachments((current) => (current.some((item) => item.id === stored.id) ? current : [...current, { id: stored.id, name: stored.name, sizeBytes: stored.sizeBytes, saved: false }]));
-    }
+    setAttachments((current) => (current.some((item) => item.id === stored.id) ? current : [...current, { id: stored.id, name: stored.name, sizeBytes: stored.sizeBytes, saved: false }]));
   };
 
   const removeStatement = (statement: StatementDraft) => {
@@ -342,17 +258,15 @@ function MonthForm({
   const paidTotal = kindTotal(distributed);
   const paidProblem = hasInvalidCell(candidates, grid)
     ? "Revise as horas pagas destacadas."
-    : pdfHours && OVERTIME_PAY_KINDS.some((kind) => distributed[kind] > pdfHours[kind])
-      ? `Você distribuiu mais horas a ${OVERTIME_PAY_KINDS.filter((kind) => distributed[kind] > pdfHours[kind]).map((kind) => `${PAY_KIND_PERCENT[kind]}%`).join(" e ")} do que o holerite pagou.`
-      : null;
+    : null;
 
   // Num lançamento novo, sem nada de dinheiro: o Salvar grava só as horas lançadas.
   const emptyLaunch =
-    editing === null && lines.length === 0 && VALUE_FIELDS.every(({ key }) => values[key].trim() === "") && attachments.length === 0 && statements.length === 0 && hourRecords.length === 0 && paidTotal === registeredHours;
+    editing === null && lines.length === 0 && VALUE_FIELDS.every(({ key }) => values[key].trim() === "") && attachments.length === 0 && statements.length === 0 && paidTotal === registeredHours;
   // Algo digitado ou lido neste formulário novo: trocar de mês o descartaria (spec 107).
   const dirty =
     editing === null &&
-    (lines.length > 0 || VALUE_FIELDS.some(({ key }) => values[key].trim() !== "") || report !== null || attachments.length > 0 || statements.length > 0 || pdfHours !== null || paidTotal !== registeredHours || declaration.changed);
+    (lines.length > 0 || VALUE_FIELDS.some(({ key }) => values[key].trim() !== "") || attachments.length > 0 || statements.length > 0 || paidTotal !== registeredHours || declaration.changed);
   const snapshot = JSON.stringify([month, values, lines, grid, attachments, statements]);
   const [openedSnapshot] = useState(snapshot);
 
@@ -441,7 +355,7 @@ function MonthForm({
       removeStatementIds: removedStatements,
       // Sem mês com horas nem holerite lido não há o que pagar: os pagamentos ficam como estão. Com o holerite
       // lido e sem horas lançadas, só a transcrição dele é guardada (o que ele pagou não se perde).
-      overtime: candidates.length > 0 || hourRecords.length > 0 ? { allocations: gridAllocations(candidates, grid), hourRecords } : null,
+      overtime: candidates.length > 0 ? { allocations: gridAllocations(candidates, grid), hourRecords: [] } : null,
       ...linesPayload(lines),
     };
 
@@ -566,7 +480,7 @@ function MonthForm({
 
         <div className={cn("space-y-2", tab === "lancadas" && "hidden")} data-testid="income-payslip-pdf">
           <PayslipPdfButton
-            onRead={applyRead}
+            onAttached={attachStored}
             onError={setPdfError}
             className={highlightedButtonClass}
           />
@@ -575,7 +489,6 @@ function MonthForm({
               {pdfError}
             </p>
           ) : null}
-          {report ? <PdfReportPanel report={report} /> : null}
           {attachments.length > 0 ? (
             <ul data-testid="income-documents" className="space-y-1.5">
               {attachments.map((attachment) => (
@@ -674,8 +587,6 @@ function MonthForm({
               candidates={candidates}
               grid={grid}
               onCell={(workMonth, kind, value) => setGrid((current) => ({ ...current, [workMonth]: { ...current[workMonth], [kind]: value } }))}
-              pdfHours={pdfHours}
-              unknown={pdfUnknown}
               registeredHours={registeredHours}
               recordedHours={overtime.recorded[month] ?? null}
             />
@@ -710,25 +621,3 @@ function MonthForm({
   );
 }
 
-/** O que a leitura do PDF preencheu e o que merece conferência, antes de o usuário salvar. */
-function PdfReportPanel({ report }: { report: PdfReport }) {
-  return (
-    <div data-testid="payslip-pdf-report" className="space-y-1.5 rounded-xl border border-border bg-background/30 px-3 py-2.5 text-xs">
-      <p className="font-medium text-foreground">
-        Lido do PDF <span className="font-normal text-muted-foreground">({report.model}) · confira antes de salvar</span>
-      </p>
-      <ul className="space-y-1">
-        {report.notes.map((note) => (
-          <li key={note} className="text-muted-foreground">
-            {note}
-          </li>
-        ))}
-        {report.warnings.map((warning) => (
-          <li key={warning.message} data-severity={warning.severity} className={warning.severity === "error" ? "text-destructive" : "text-muted-foreground"}>
-            {warning.message}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}

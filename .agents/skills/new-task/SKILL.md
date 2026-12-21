@@ -102,7 +102,7 @@ usuário: pergunte antes da implementação dependente.
 - Ambiente local: `pnpm install`, `pnpm db:migrate`, `pnpm db:generate` e
   reiniciar o `pnpm dev` só quando a mudança exigir.
 - Gravação em teste: schema de teste (`pnpm db:test-schema`) e `E2E_BASE_URL`,
-  nunca os dados reais. Sem chamadas a serviços pagos: use o Gemini simulado.
+  nunca os dados reais. Sem chamadas a serviços pagos.
 - Duas tentativas sem avanço no mesmo problema: mude a abordagem ou delegue a
   investigação.
 

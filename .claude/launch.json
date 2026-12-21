@@ -37,23 +37,6 @@
       "port": 3120
     },
     {
-      "name": "gemini-falso",
-      "runtimeExecutable": "node",
-      "runtimeArgs": [
-        "tests/support/fake-gemini.mjs"
-      ],
-      "port": 4010
-    },
-    {
-      "name": "holerite-ia-teste",
-      "runtimeExecutable": "sh",
-      "runtimeArgs": [
-        "-c",
-        "PRUMO_TEST_DIST_DIR=.next-holerite AUTH_ALLOWED_HOSTS=localhost:3121,127.0.0.1:3121 DOCUMENT_STORAGE_DIR=.data/documents-teste AI_DAILY_LIMIT=500 GEMINI_API_KEY=chave-falsa GEMINI_API_BASE=http://127.0.0.1:4010/v1beta/models DATABASE_URL=\"$(pnpm --silent db:test-schema url teste)\" exec mise exec node@24.20.0 -- pnpm exec next dev -p 3121"
-      ],
-      "port": 3121
-    },
-    {
       "name": "resend-falso",
       "runtimeExecutable": "node",
       "runtimeArgs": [
@@ -84,7 +67,7 @@
       "runtimeExecutable": "sh",
       "runtimeArgs": [
         "-c",
-        "PRUMO_TEST_DIST_DIR=.next-saude AUTH_ALLOWED_HOSTS=localhost:3150,127.0.0.1:3150 DOCUMENT_STORAGE_DIR=.data/documents-teste GEMINI_API_KEY= DATABASE_URL=\"$(pnpm --silent db:test-schema url teste)\" exec mise exec node@24.20.0 -- pnpm exec next dev -p 3150"
+        "PRUMO_TEST_DIST_DIR=.next-saude AUTH_ALLOWED_HOSTS=localhost:3150,127.0.0.1:3150 DOCUMENT_STORAGE_DIR=.data/documents-teste DATABASE_URL=\"$(pnpm --silent db:test-schema url teste)\" exec mise exec node@24.20.0 -- pnpm exec next dev -p 3150"
       ],
       "port": 3150
     },
@@ -102,7 +85,7 @@
       "runtimeExecutable": "sh",
       "runtimeArgs": [
         "-c",
-        "PRUMO_TEST_DIST_DIR=.next-dieta-calc AUTH_ALLOWED_HOSTS=localhost:3160,127.0.0.1:3160 GEMINI_API_KEY= DATABASE_URL=\"$(pnpm --silent db:test-schema url teste)\" exec mise exec node@24.20.0 -- pnpm exec next dev -p 3160"
+        "PRUMO_TEST_DIST_DIR=.next-dieta-calc AUTH_ALLOWED_HOSTS=localhost:3160,127.0.0.1:3160 DATABASE_URL=\"$(pnpm --silent db:test-schema url teste)\" exec mise exec node@24.20.0 -- pnpm exec next dev -p 3160"
       ],
       "port": 3160
     }

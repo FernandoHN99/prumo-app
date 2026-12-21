@@ -9,7 +9,6 @@ do serviço da produção, então o código é o mesmo; só mudam os endereços 
 | Neon (Postgres) | Postgres 18 | `127.0.0.1:5432` |
 | Cloudflare R2 (anexos) | MinIO, API S3 | API `127.0.0.1:9000`, console http://127.0.0.1:9001 |
 | Resend (e-mail) | Mailpit, por SMTP | SMTP `127.0.0.1:1025`, caixa de entrada http://127.0.0.1:8025 |
-| Google Gemini (holerites) | Gemini falso (opcional) | `127.0.0.1:4010` |
 | Provedores de cotação | os mesmos, com as suas chaves | sem chave, o app abre sem cotações novas |
 
 ## Primeira vez
@@ -64,10 +63,6 @@ docker compose down -v     # para e apaga banco, anexos e e-mails locais
   e o link. Nada sai da máquina.
 - **Anexos:** holerites e fotos vão para o bucket `prumo-local` do MinIO; o console em
   http://127.0.0.1:9001 entra com `LOCAL_STORAGE_USER` e `LOCAL_STORAGE_PASSWORD`.
-- **Leitura de holerites sem chave do Gemini:** `docker compose --profile ia up -d` e, no `.env`,
-  `GEMINI_API_KEY=qualquer-coisa` e `GEMINI_API_BASE=http://127.0.0.1:4010/v1beta/models` no `.env.local`
-  (com o app no Docker, `DOCKER_GEMINI_API_BASE=http://gemini:4010/v1beta/models`). O Gemini falso
-  devolve uma leitura fixa, boa para testar o fluxo.
 - **Cotações:** `pnpm quotes:sync` atualiza o banco local com os provedores (precisa das chaves no `.env`).
 - **Testes que gravam:** use um schema de teste (`pnpm db:test-schema`), como em
   [Fluxo de trabalho com IA](ai-workflow.md).
@@ -77,8 +72,7 @@ docker compose down -v     # para e apaga banco, anexos e e-mails locais
 Para testar contra um serviço real, troque só as linhas dele no `.env.local`:
 
 - R2: apague `R2_ENDPOINT` e use as chaves de um bucket de desenvolvimento (nunca o da produção);
-- Resend: apague `SMTP_URL` e preencha `RESEND_API_KEY` e `RESEND_FROM`;
-- Gemini: apague `GEMINI_API_BASE` e use uma chave real.
+- Resend: apague `SMTP_URL` e preencha `RESEND_API_KEY` e `RESEND_FROM`.
 
 ## Problemas comuns
 

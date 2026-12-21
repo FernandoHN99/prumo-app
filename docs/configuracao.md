@@ -31,11 +31,9 @@ todas as chaves, e o `pnpm dev` recusa subir com o banco apontando para o Neon
 | `SMTP_URL` | `.env.local` | envia os e-mails por SMTP para o Mailpit do `compose.yaml` (`smtp://127.0.0.1:1025`); tem precedência sobre o Resend |
 | `RESEND_API_KEY` | `.env.local`, `.env` e Vercel | envio do e-mail de redefinição de senha na produção |
 | `RESEND_FROM` | `.env.local`, `.env` e Vercel | remetente, de um domínio verificado no Resend (`Prumo <no-reply@mail.exemplo.com.br>`) |
-| `GEMINI_API_KEY`, `GEMINI_MODEL`, `AI_DAILY_LIMIT` | `.env.local`, `.env` e Vercel | leitura de holerites com IA |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | `.env.local`, `.env` e Vercel | anexos (PDF e fotos) no Cloudflare R2 |
 | `R2_ENDPOINT` | `.env.local` | endereço S3 no lugar do R2: o MinIO do `compose.yaml` (`http://127.0.0.1:9000`) |
 | `LOCAL_STORAGE_USER`, `LOCAL_STORAGE_PASSWORD`, `LOCAL_STORAGE_BUCKET` | `.env.local` | credenciais e bucket que o `compose.yaml` cria no MinIO; iguais às `R2_*` do `.env` local |
-| `GEMINI_API_BASE` | `.env.local` | Gemini falso do `compose.yaml` (perfil `ia`), `http://127.0.0.1:4010/v1beta/models` |
 | `DOCUMENT_STORAGE_DIR` | `.env.local` (opcional) | guarda os anexos numa pasta local |
 | `MCP_EXTRA_REDIRECT_URIS` | `.env.local`, `.env` e Vercel | endereços de retorno extras do OAuth do MCP |
 

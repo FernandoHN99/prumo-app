@@ -1,8 +1,5 @@
-// Dados pessoais que não devem sair do app para um provedor de IA (spec 101).
-// Cada tipo de documento remove o que identifica a pessoa pelo próprio leiaute
-// (nome, matrícula, banco); aqui ficam os padrões que valem para qualquer um e a
-// conferência final: se ainda sobrar um identificador, a leitura é recusada em
-// vez de enviar.
+// Identificadores que não devem ficar em texto guardado (spec 101, mantido pela spec 143). Os textos do holerite
+// linha a linha passam por aqui antes de gravar (CPF, conta, e-mail e telefone viram um marcador, como [CPF]).
 
 const CPF = /\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g;
 /** Número de conta com dígito, como 71119248-7. O CNPJ (0001-61) não casa. */

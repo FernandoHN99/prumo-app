@@ -1,31 +1,20 @@
 import { rejectForeignRequest } from "@/lib/same-origin-request";
 import { rejectWithoutModule } from "@/modules/access/application/module-access";
-import { storePayslipPdf } from "@/modules/income/application/income-documents";
-import { readPayslipPdf, type PayslipReadResponse } from "@/modules/income/application/payslip-import";
-import { ExtractionError, type ExtractionErrorCode } from "@/modules/documents/domain/extractor";
-import { MAX_PDF_BYTES } from "@/modules/documents/infrastructure/pdf-text";
+import { storePayslipPdf, type StoredDocument } from "@/modules/income/application/income-documents";
 
 export const dynamic = "force-dynamic";
-// A chamada à IA tem até 25 s e uma nova tentativa.
-export const maxDuration = 60;
+
+/** O limite do PDF de um holerite anexado. */
+export const MAX_PAYSLIP_PDF_BYTES = 2 * 1024 * 1024;
 
 /** O PDF vai em base64 dentro de um JSON, para a rota exigir a mesma origem das demais. */
-const MAX_BASE64_CHARS = Math.ceil((MAX_PDF_BYTES * 4) / 3) + 16;
+const MAX_BASE64_CHARS = Math.ceil((MAX_PAYSLIP_PDF_BYTES * 4) / 3) + 16;
 
-const STATUS: Record<ExtractionErrorCode | "INVALID_REQUEST", number> = {
-  INVALID_REQUEST: 400,
-  UNREADABLE_DOCUMENT: 422,
-  UNSAFE_TEXT: 422,
-  BAD_RESPONSE: 502,
-  PROVIDER_ERROR: 502,
-  TIMEOUT: 504,
-  RATE_LIMITED: 429,
-  LIMIT_REACHED: 429,
-  NOT_CONFIGURED: 503,
-};
+/** O que a rota devolve ao navegador. */
+export type PayslipAttachResponse = { state: "stored"; document: StoredDocument | null } | { state: "failed"; message: string };
 
-// Leitura do holerite em PDF (spec 101): só quem tem Recebimentos chega aqui, e
-// nada é gravado. Devolve a prévia para o formulário do mês.
+// Anexo do PDF de um holerite (spec 103; a leitura por IA saiu na spec 143): só quem tem Recebimentos chega aqui. O
+// arquivo é guardado no armazenamento privado e ligado ao mês quando o usuário salva. Nada é lido nem enviado a terceiros.
 export async function POST(request: Request) {
   const rejection = rejectForeignRequest(request) ?? (await rejectWithoutModule("INCOME"));
 
@@ -39,36 +28,29 @@ export async function POST(request: Request) {
   try {
     ({ data, name } = (await request.json()) as { data?: unknown; name?: unknown });
   } catch {
-    return fail("INVALID_REQUEST", "O pedido não é um JSON válido.");
+    return fail("O pedido não é um JSON válido.", 400);
   }
 
   if (typeof data !== "string" || data.length === 0 || data.length > MAX_BASE64_CHARS) {
-    return fail("INVALID_REQUEST", "Envie um PDF de até 2 MB.");
+    return fail("Envie um PDF de até 2 MB.", 400);
+  }
+
+  const bytes = new Uint8Array(Buffer.from(data, "base64"));
+
+  if (bytes.length === 0 || bytes.length > MAX_PAYSLIP_PDF_BYTES || Buffer.from(bytes.subarray(0, 5)).toString("latin1") !== "%PDF-") {
+    return fail("O arquivo precisa ser um PDF de até 2 MB.", 422);
   }
 
   try {
-    const bytes = new Uint8Array(Buffer.from(data, "base64"));
-    const read = await readPayslipPdf(bytes);
-
-    // O PDF lido é guardado no armazenamento privado e ligado ao mês quando o usuário salva (spec 103).
-    // Se não há onde guardar, ou o armazenamento falha, a leitura continua valendo sem o anexo.
-    const document = await storePayslipPdf(bytes, name).catch((error) => {
-      console.error("Falha ao guardar o PDF do holerite:", error instanceof Error ? error.name : "erro desconhecido");
-      return null;
-    });
-
-    return Response.json({ state: "read", ...read, document } satisfies PayslipReadResponse);
+    // Sem armazenamento configurado o documento volta nulo, e o formulário avisa.
+    const document = await storePayslipPdf(bytes, name);
+    return Response.json({ state: "stored", document } satisfies PayslipAttachResponse);
   } catch (error) {
-    if (error instanceof ExtractionError) {
-      return fail(error.code, error.message);
-    }
-
-    // Sem o conteúdo do documento no registro: só o tipo do erro.
-    console.error("Falha ao ler o holerite:", error instanceof Error ? error.name : "erro desconhecido");
-    return fail("PROVIDER_ERROR", "Não consegui ler o holerite.");
+    console.error("Falha ao guardar o PDF do holerite:", error instanceof Error ? `${error.name}: ${error.message}` : "erro desconhecido");
+    return fail("Não consegui guardar o PDF.", 500);
   }
 }
 
-function fail(code: ExtractionErrorCode | "INVALID_REQUEST", message: string) {
-  return Response.json({ state: "failed", code, message } satisfies PayslipReadResponse, { status: STATUS[code] });
+function fail(message: string, status: number) {
+  return Response.json({ state: "failed", message } satisfies PayslipAttachResponse, { status });
 }

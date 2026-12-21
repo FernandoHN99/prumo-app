@@ -7,14 +7,11 @@ import { field } from "@/components/ui/field";
 import { formatCompetence, formatCompetenceLong } from "@/lib/competence";
 import { cn } from "@/lib/utils";
 import { formatHours, formatHoursInput, OVERTIME_PAY_KINDS, PAY_KIND_PERCENT, type OvertimePayKind } from "@/modules/income/domain/overtime";
-import type { OvertimeLine } from "@/modules/income/domain/payslip-document";
 import { kindTotal, type AllocationMonth, type KindHours } from "@/modules/income/domain/payslip-hours";
 import { cellHours, distributedHours, openHours, overpaidHours, splitMonths, type PaidHoursGrid } from "@/modules/income/ui/paid-hours";
 
 // A aba "Horas extras pagas" do mês (specs 105 e 129). O holerite paga horas de meses de
 // trabalho com horas lançadas (aba "Horas lançadas"): sem elas, não há o que pagar.
-// Com um holerite lido, a tabela já vem preenchida pela sugestão e o usuário ajusta. O que o holerite
-// pagou além do lançado fica no mês esperado, marcado como "além do lançado": nada se perde.
 
 const GRID = "grid grid-cols-[minmax(0,1.3fr)_repeat(3,minmax(0,1fr))] gap-x-2";
 
@@ -23,8 +20,6 @@ export function PaidHoursPanel({
   candidates,
   grid,
   onCell,
-  pdfHours,
-  unknown,
   registeredHours,
   recordedHours,
 }: {
@@ -34,10 +29,6 @@ export function PaidHoursPanel({
   candidates: readonly AllocationMonth[];
   grid: PaidHoursGrid;
   onCell: (month: string, kind: OvertimePayKind, value: string) => void;
-  /** As horas que o holerite lido pagou por adicional; nulo sem holerite. */
-  pdfHours: KindHours | null;
-  /** Linhas de hora extra do holerite cujo adicional não deu para saber. */
-  unknown: readonly OvertimeLine[];
   /** Quantas horas este recebimento já tinha registradas ao abrir. */
   registeredHours: number;
   /** O que a transcrição do holerite já guardada mostra pago; nulo sem ela. */
@@ -45,29 +36,14 @@ export function PaidHoursPanel({
 }) {
   const { open: openMonths, paid: paidMonths } = splitMonths(candidates);
   const distributed = distributedHours(candidates, grid);
-  const paid = pdfHours ? kindTotal(pdfHours) : 0;
-  const leftover = pdfHours ? OVERTIME_PAY_KINDS.filter((kind) => distributed[kind] < pdfHours[kind]) : [];
   const typedInPaid = paidMonths.some((month) => OVERTIME_PAY_KINDS.some((kind) => (grid[month.month]?.[kind] ?? "").trim() !== ""));
   const rowProps = { grid, onCell };
-  // Sem holerite lido agora, a transcrição guardada diz o que ainda falta pôr num mês.
-  const missing = !pdfHours && recordedHours ? OVERTIME_PAY_KINDS.filter((kind) => distributed[kind] < recordedHours[kind]) : [];
+  // A transcrição guardada do holerite diz o que ainda falta pôr num mês.
+  const missing = recordedHours ? OVERTIME_PAY_KINDS.filter((kind) => distributed[kind] < recordedHours[kind]) : [];
 
   return (
     <div className="space-y-4" data-testid="income-paid-hours">
-      {paid > 0 && pdfHours ? (
-        <p className="text-xs text-muted-foreground" data-testid="paid-hours-summary">
-          O holerite pagou <span className="font-mono text-foreground">{formatHours(paid)}</span>:{" "}
-          {OVERTIME_PAY_KINDS.filter((kind) => pdfHours[kind] > 0).map((kind) => `${formatHours(pdfHours[kind])} a ${PAY_KIND_PERCENT[kind]}%`).join(" e ")}. Diga de que meses são.
-        </p>
-      ) : null}
-
-      {unknown.length > 0 ? (
-        <p role="alert" className="text-xs text-destructive">
-          Não consegui saber o adicional de {unknown.map((line) => `${line.description} (${formatHours(line.hours)})`).join(", ")}: essas horas não entram. Declare-as à mão.
-        </p>
-      ) : null}
-
-      {registeredHours > 0 && paid === 0 ? (
+      {registeredHours > 0 ? (
         <p className="text-xs text-muted-foreground" data-testid="paid-hours-registered">
           Este recebimento pagou {formatHours(registeredHours)} em horas extras.
         </p>
@@ -83,7 +59,6 @@ export function PaidHoursPanel({
       {candidates.length === 0 ? (
         <p className="text-xs text-muted-foreground" data-testid="paid-hours-locked">
           {paymentMonth ? `Nenhum mês até ${formatCompetenceLong(paymentMonth)} tem horas lançadas.` : "Escolha o mês."} Só se pagam horas lançadas: preencha a aba Horas lançadas.
-          {paid > 0 ? " O que o holerite pagou fica guardado na transcrição dele, sem mês." : ""}
         </p>
       ) : (
         <div className="overflow-hidden rounded-xl border border-border" data-testid="paid-hours-table">
@@ -120,25 +95,20 @@ export function PaidHoursPanel({
             </details>
           ) : null}
           <div className={cn(GRID, "border-t border-border bg-white/[0.03] px-3 py-2 font-mono text-[length:var(--fs-11)]")} data-testid="paid-hours-totals">
-            <span className="font-sans text-[length:var(--fs-10)] font-semibold tracking-[0.08em] text-muted-foreground uppercase">{pdfHours ? "Distribuído" : "Total"}</span>
+            <span className="font-sans text-[length:var(--fs-10)] font-semibold tracking-[0.08em] text-muted-foreground uppercase">Total</span>
             {OVERTIME_PAY_KINDS.map((kind) => (
               <span
                 key={kind}
                 data-kind={kind}
-                className={cn("text-right", pdfHours ? (distributed[kind] > pdfHours[kind] ? "text-destructive" : distributed[kind] < pdfHours[kind] ? "text-chart-spent" : "text-primary") : "text-foreground")}
+                className="text-right text-foreground"
               >
-                {pdfHours ? `${formatHoursInput(distributed[kind]) || "0"} / ${formatHoursInput(pdfHours[kind]) || "0"}` : formatHoursInput(distributed[kind]) || "0"}
+                {formatHoursInput(distributed[kind]) || "0"}
               </span>
             ))}
           </div>
         </div>
       )}
 
-      {pdfHours && leftover.length > 0 && !OVERTIME_PAY_KINDS.some((kind) => distributed[kind] > pdfHours[kind]) ? (
-        <p className="text-xs text-muted-foreground" data-testid="paid-hours-leftover">
-          {leftover.map((kind) => `${formatHours(pdfHours[kind] - distributed[kind])} a ${PAY_KIND_PERCENT[kind]}%`).join(" e ")} ficam sem mês de trabalho. Ponha-as num mês: se passarem do lançado, ficam como pagas além do lançado.
-        </p>
-      ) : null}
     </div>
   );
 }

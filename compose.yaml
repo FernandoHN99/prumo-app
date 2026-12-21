@@ -5,12 +5,10 @@
 #   storage      MinIO (API S3), no lugar do Cloudflare R2              127.0.0.1:9000 (console :9001)
 #   storage-init cria o bucket local e termina
 #   mail         Mailpit (SMTP e caixa de entrada), no lugar do Resend   SMTP :1025, caixa http://127.0.0.1:8025
-#   gemini       Gemini falso, para a leitura de holerites sem chave     127.0.0.1:4010 (perfil "ia")
 #   app          o próprio Prumo (`pnpm dev`) dentro do Docker           http://localhost:3000 (perfil "app")
 #
 #   docker compose up -d                       só os serviços; o app roda com `pnpm dev` no macOS
 #   docker compose --profile app up -d         os serviços e o app, tudo no Docker
-#   docker compose --profile ia up -d          também o Gemini falso (some os perfis: --profile app --profile ia)
 #   docker compose down                   para, mantendo os dados
 #   docker compose down -v                para e apaga os dados locais
 #
@@ -84,19 +82,6 @@ services:
     environment:
       MP_MAX_MESSAGES: 500
 
-  gemini:
-    profiles: ["ia"]
-    image: node:24-alpine
-    container_name: prumo-gemini
-    restart: unless-stopped
-    command: ["node", "/app/fake-gemini.mjs"]
-    environment:
-      HOST: 0.0.0.0
-    ports:
-      - "127.0.0.1:4010:4010"
-    volumes:
-      - ./tests/support/fake-gemini.mjs:/app/fake-gemini.mjs:ro
-
   # O app inteiro no Docker: o código vem da pasta do projeto (as edições recarregam a tela), e as
   # dependências, o cache do pnpm (--store-dir) e o build ficam em volumes próprios, para não misturar binários do Linux com os do macOS.
   # Lê o `.env.local` e troca só os endereços: dentro do Docker, os serviços se chamam pelo nome.
@@ -122,7 +107,6 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-prumo}:${POSTGRES_PASSWORD:-prumo_local}@postgres:5432/${POSTGRES_DB:-prumo}?schema=public
       R2_ENDPOINT: http://storage:9000
       SMTP_URL: smtp://mail:1025
-      GEMINI_API_BASE: ${DOCKER_GEMINI_API_BASE:-}
     ports:
       - "127.0.0.1:${APP_PORT:-3000}:3000"
     depends_on:

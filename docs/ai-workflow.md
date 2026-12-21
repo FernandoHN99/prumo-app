@@ -444,7 +444,6 @@ Só em rede de confiança e só quando o usuário pedir: é HTTP, e quem estiver
 | `teste-schema` | 3100 | `next start` no schema `teste` |
 | `gastos-teste` | 3110 | Gastos familiares, schema `teste` |
 | `recebimentos-teste` | 3120 | Recebimentos e Previdência, schema `teste` |
-| `gemini-falso` + `holerite-ia-teste` | 4010 + 3121 | Leitura de holerite com Gemini simulado e anexos em `.data/documents-teste` |
 | `resend-falso` + `senha-teste` | 4020 + 3130 | Redefinição de senha com Resend simulado, schema `teste` (spec 106) |
 | `mcp-teste` | 3140 | MCP (leitura e escrita) e consentimento OAuth, schema `teste` (specs 109 e 111) |
 | `saude-teste` | 3150 | Saúde › Remédios, schema `teste`; o usuário de teste tem a concessão `HEALTH` (spec 120) |
@@ -452,15 +451,15 @@ Só em rede de confiança e só quando o usuário pedir: é HTTP, e quem estiver
 **Só existem dois schemas:** `public` (os dados reais; ninguém testa nele) e
 `teste` (todos os servidores acima, os testes de integração e os e2e que
 gravam). Não crie um schema por spec ou por servidor: os servidores se
-distinguem pela porta e pelo ambiente (`PRUMO_TEST_DIST_DIR`, Resend e
-Gemini simulados), não pelo banco. Rode um cenário por vez no `teste`; os que
+distinguem pela porta e pelo ambiente (`PRUMO_TEST_DIST_DIR`, Resend
+simulado), não pelo banco. Rode um cenário por vez no `teste`; os que
 criam conta usam e-mail único. Para recomeçar, `pnpm db:test-schema drop teste`
 e `create teste`, e carregue a carteira de demonstração (`backups/demo/`) numa
 conta de teste. Depois de testar no `teste`, quem confere no `public` é o
 usuário, entrando com outro usuário que não seja o do uso diário.
 
 O schema precisa existir antes (`pnpm db:test-schema create teste`). Não ecoe credenciais. Não chame serviços pagos reais para
-demonstrar nada: use o Gemini simulado.
+demonstrar nada.
 
 ### Dados da suíte e2e completa
 
@@ -475,7 +474,6 @@ Uma conta só não cobre a suíte. São duas, ambas no schema `teste`, rodadas u
 - Os arquivos de dados e de credenciais ficam só na máquina, fora do Git.
 - `position-history`, que confere valores da carteira real, fica em `.private/e2e/` e roda pelos projetos
   `<navegador>-privado` a partir do checkout principal ([privacidade](privacidade.md)).
-- `payslip-pdf` precisa do servidor `holerite-ia-teste` com o `gemini-falso`.
 - Com `next start`, o limite de tentativas de login derruba um cenário de `auth`; rode-o num servidor
   `next dev`.
 - Exporte também a `DATABASE_URL` do schema `teste` no processo do Playwright: o `.env.local` aponta para o

@@ -1,5 +1,7 @@
 # Leitura de documentos com IA e ajustes de Recebimentos
 
+> **Histórico.** A leitura por IA dentro do app foi removida pela [spec 143](../specs/143-no-in-app-ai-photo-delete-mcp-parity.md) (2026-12-21); o padrão desacoplado está lá como referência. O resto (outras entradas, saídas negativas, anexos) segue valendo.
+
 Registrado em: 2026-11-03. Origem: pedido do usuário na conversa de 2026-11-03,
 com um estudo anterior de outra IA (o fluxo PDF → texto → IA → JSON validado →
 revisão → banco) e a pasta `<pasta pessoal na nuvem>` (holerites em PDF

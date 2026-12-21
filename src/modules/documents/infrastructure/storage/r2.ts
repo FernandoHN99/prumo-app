@@ -45,7 +45,7 @@ export class R2Storage implements FileStorage {
   }
 
   async put(key: string, bytes: Uint8Array, contentType: string) {
-    const response = await this.client.fetch(this.urlOf(key), { method: "PUT", body: bytes as BodyInit, headers: { "content-type": contentType }, signal: AbortSignal.timeout(R2_TIMEOUT_MS) });
+    const response = await this.client.fetch(this.urlOf(key), { method: "PUT", body: bytes as BodyInit, headers: { "content-type": contentType, "content-length": String(bytes.length) }, signal: AbortSignal.timeout(R2_TIMEOUT_MS) });
 
     if (!response.ok) {
       throw new StorageError(`O armazenamento recusou o arquivo (${response.status}).`);
