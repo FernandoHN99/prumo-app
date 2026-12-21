@@ -15,6 +15,7 @@ import { getIncomeContext, getIncomeDb, IncomeEditError } from "@/modules/income
 import {
   INCOME_BACKUP_ACCEPTED_VERSIONS,
   INCOME_BACKUP_FORMAT,
+  INCOME_BACKUP_TABLE_SINCE,
   INCOME_BACKUP_TABLES,
   INCOME_BACKUP_VERSION,
   type IncomeBackupCounts,
@@ -354,6 +355,13 @@ export function parseIncomeBackup(input: unknown): ParsedBackup {
 
   if (unknownTable) {
     throw new IncomeBackupValidationError(`O backup tem dados que esta área não conhece (${unknownTable}).`);
+  }
+
+  // Antes da conversão, que preenche o que falta: só pode faltar a tabela que a versão do arquivo ainda não tinha.
+  const missing = INCOME_BACKUP_TABLES.find(({ key }) => fileVersion >= INCOME_BACKUP_TABLE_SINCE[key] && ((tables as Record<string, unknown>)[key] ?? null) === null);
+
+  if (missing) {
+    throw new IncomeBackupValidationError(`O backup não traz a tabela ${missing.key}.`);
   }
 
   // Até a versão 6 o líquido e o VA/VR eram do mês; a conversão os leva aos holerites e às entradas (spec 107).

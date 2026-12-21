@@ -654,6 +654,10 @@ function legacyBackup(version: number) {
         payslip("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2", months[1].id, "THIRTEENTH", "20000.00", "2026-02-01", "2026-02-28"),
         payslip("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3", months[1].id, "SALARY", "10000.00", "2026-02-01", "2026-02-28"),
       ],
+      // As tabelas que a versão já exportava vêm sempre no arquivo, mesmo vazias (spec 145).
+      ...(version >= 2 ? { incomeHourRecords: [] } : {}),
+      ...(version >= 4 ? { overtimeRules: [], overtimeMonths: [], overtimeDays: [], overtimePayments: [] } : {}),
+      ...(version >= 6 ? { incomeDocuments: [] } : {}),
       incomeEntries: version >= 5 ? [{ ...user("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1"), incomeMonthId: months[0].id, kind: "FGTS_BIRTHDAY", label: null, amount: "1000.00" }] : undefined,
     },
   };

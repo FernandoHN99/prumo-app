@@ -8,7 +8,7 @@ export const INCOME_BACKUP_VERSION = 8;
 
 /**
  * Versões que a restauração aceita. A 1 (spec 092) não tem `incomeHourRecords`
- * (tabela ausente vale como vazia) e as versões 1 e 2 não têm `taxable` nos
+ * (`INCOME_BACKUP_TABLE_SINCE`) e as versões 1 e 2 não têm `taxable` nos
  * holerites: a conversão o preenche pelo tipo, como a regra era antes (spec 095).
  * Até a 3 não há horas extras (spec 098): as tabelas de horas extras ficam
  * vazias e as horas declaradas e trabalhadas das linhas do holerite, que nunca
@@ -40,6 +40,24 @@ export const INCOME_BACKUP_TABLES = [
 ] as const;
 
 export type IncomeBackupTableKey = (typeof INCOME_BACKUP_TABLES)[number]["key"];
+
+/**
+ * A versão em que cada tabela entrou no arquivo. Num arquivo mais antigo ela vale como vazia; da versão dela em diante é
+ * obrigatória, porque restaurar sem ela apagaria os dados (spec 145).
+ */
+export const INCOME_BACKUP_TABLE_SINCE: Record<IncomeBackupTableKey, number> = {
+  incomeMonths: 1,
+  incomePayslips: 1,
+  incomeHourRecords: 2,
+  overtimeRules: 4,
+  overtimeMonths: 4,
+  overtimeDays: 4,
+  overtimePayments: 4,
+  incomeEntries: 5,
+  incomeDocuments: 6,
+  incomeStatements: 8,
+  incomeStatementLines: 8,
+};
 
 export type IncomeBackupRow = Record<string, unknown>;
 

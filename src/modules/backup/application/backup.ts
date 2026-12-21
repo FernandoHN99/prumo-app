@@ -334,8 +334,8 @@ export async function exportBackup(now = new Date()): Promise<BackupFile | null>
 
 /**
  * Confere o arquivo e devolve as linhas prontas para gravar. Converte versões
- * anteriores; recusa outro formato, versão mais nova e tabelas ou campos que
- * este app não conhece. Tabelas ausentes ficam vazias.
+ * anteriores; recusa outro formato, versão mais nova, tabelas ou campos que
+ * este app não conhece e o arquivo sem uma das tabelas da carteira (spec 145).
  */
 export function parseBackup(input: unknown): {
   file: BackupFile;
@@ -388,8 +388,16 @@ export function parseBackup(input: unknown): {
   const rows = {} as Record<BackupTableKey, BackupRow[]>;
   const file = {} as Record<BackupTableKey, BackupRow[]>;
 
-  for (const { key } of BACKUP_TABLES) {
-    const list = (tables as Record<string, unknown>)[key] ?? [];
+  for (const { key, shared } of BACKUP_TABLES) {
+    const sent = (tables as Record<string, unknown>)[key] ?? null;
+
+    // Restaurar substitui a carteira inteira: sem a tabela no arquivo, os dados dela seriam apagados. As cotações de
+    // todos podem faltar, porque a restauração só as completa. O que a versão antiga não tinha já veio de `UPGRADES`.
+    if (sent === null && !shared) {
+      throw new BackupValidationError(`O backup não traz a tabela ${key}.`);
+    }
+
+    const list = sent ?? [];
 
     if (!Array.isArray(list)) {
       throw new BackupValidationError(`A tabela ${key} do backup não é uma lista.`);

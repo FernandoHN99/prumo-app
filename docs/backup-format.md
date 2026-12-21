@@ -164,7 +164,8 @@ acrescenta `taxable` aos holerites, e a versão 4
   `INCOME_BACKUP_VERSION` no lugar de `BACKUP_VERSION`.
 
 Versões do arquivo de Recebimentos (a restauração aceita as listadas em
-`INCOME_BACKUP_ACCEPTED_VERSIONS`; tabela ausente vale como vazia):
+`INCOME_BACKUP_ACCEPTED_VERSIONS`; só pode faltar a tabela que a versão do arquivo ainda
+não tinha, por `INCOME_BACKUP_TABLE_SINCE`, e ela vale como vazia):
 
 | Versão | Desde | Mudança |
 |---|---|---|
@@ -265,7 +266,7 @@ anteriores que arquivos mais antigos trazem.
    são apagadas: o arquivo só acrescenta as que faltam no mês ou no dia, sem o
    id dele. A restauração confere as contagens das tabelas da carteira e
    acrescenta uma linha em `dataImports`. Qualquer falha desfaz tudo;
-3. um arquivo sem `targetPlans` ganha, depois da restauração, as metas padrão
+3. um arquivo com `targetPlans` vazia ganha, depois da restauração, as metas padrão
    (cada grupo dividido em partes iguais entre as categorias da competência
    mais recente), como um banco novo
    ([spec 048](../.ai/specs/048-default-targets-and-quotes-button.md)). As
@@ -273,7 +274,10 @@ anteriores que arquivos mais antigos trazem.
    backup.
 
 A conferência recusa outro formato, versão mais nova que a do app e tabela ou
-campo desconhecido. Tabela ausente vale como vazia. Um arquivo de versão
+campo desconhecido. Recusa também o arquivo **sem uma das tabelas** da carteira, em vez de
+tratá-la como vazia, porque a restauração substitui tudo e apagaria os dados dela ([spec 145](../.ai/specs/145-backup-groups-and-files-choice.md));
+as cotações de todos podem faltar, porque só são completadas. Vale igual em Gastos
+familiares, Renda, Saúde e Dieta. Um arquivo de versão
 anterior passa pelos passos de `UPGRADES` até a versão atual antes de ser
 conferido.
 

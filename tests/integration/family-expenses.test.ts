@@ -9,6 +9,7 @@ import { databaseSchema, getPrismaClient } from "@/lib/prisma";
 import { runAsUser } from "@/lib/user-db";
 import { ModuleAccessError } from "@/modules/access/application/module-access";
 import { restoreBackup } from "@/modules/backup/application/backup";
+import { BACKUP_TABLES } from "@/modules/backup/domain/backup-format";
 import {
   exportFamilyBackup,
   FamilyBackupValidationError,
@@ -234,7 +235,7 @@ test("backup da área: ida e volta exata, estrito e sem tocar na carteira", { sk
   assert.equal(await prisma.moduleGrant.count({ where: { userId: stranger, module: "FAMILY_EXPENSES" } }), 0);
 
   // Restaurar a carteira (um backup antigo, sem esta área) não apaga os gastos.
-  await as(owner, () => restoreBackup({ format: "prumo-backup", version: 5, exportedAt: new Date().toISOString(), tables: {} }));
+  await as(owner, () => restoreBackup({ format: "prumo-backup", version: 5, exportedAt: new Date().toISOString(), tables: Object.fromEntries(BACKUP_TABLES.map(({ key }) => [key, []])) }));
   assert.equal(await prisma.familyEntry.count({ where: { userId: owner } }), exported.tables.familyEntries.length);
 });
 

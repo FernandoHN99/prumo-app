@@ -183,7 +183,12 @@ export function parseFamilyBackup(input: unknown): ParsedBackup {
   const rows = {} as Record<FamilyBackupTableKey, FamilyBackupRow[]>;
 
   for (const { key } of FAMILY_BACKUP_TABLES) {
-    const list = (tables as Record<string, unknown>)[key] ?? [];
+    // Todas são obrigatórias: um arquivo sem uma delas apagaria os dados dela ao restaurar (spec 145).
+    const list = (tables as Record<string, unknown>)[key] ?? null;
+
+    if (list === null) {
+      throw new FamilyBackupValidationError(`O backup não traz a tabela ${key}.`);
+    }
 
     if (!Array.isArray(list)) {
       throw new FamilyBackupValidationError(`A tabela ${key} do backup não é uma lista.`);
