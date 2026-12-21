@@ -1,10 +1,15 @@
 "use client";
 
 import { Dialog } from "@base-ui/react/dialog";
-import { CaretLeftIcon, CaretRightIcon, XIcon } from "@phosphor-icons/react/dist/ssr";
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { CaretLeftIcon, CaretRightIcon, PencilSimpleIcon, TrashIcon, XIcon } from "@phosphor-icons/react/dist/ssr";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, useTransition, type KeyboardEvent, type PointerEvent } from "react";
 
+import { deletePhotoAction, updatePhotoAction } from "@/app/actions/diet";
+import { DatePicker } from "@/components/ui/date-picker";
+import { Picker } from "@/components/ui/picker";
 import { cn } from "@/lib/utils";
+import { inputClass } from "@/modules/portfolio/ui/edit-dialogs";
 import type { DietPhotoView } from "@/modules/diet/application/get-diet-view";
 import { formatDateLong, formatDateShort } from "@/modules/diet/domain/dates";
 import { photoUrl, POSE_LABELS, POSE_ORDER } from "@/modules/diet/ui/diet-format";
@@ -62,7 +67,7 @@ export function PhotoComparison({ left, right }: { left: PhotoSide; right: Photo
         <Dialog.Portal>
           <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xl transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0" />
           <Dialog.Popup className="fixed inset-0 z-50 flex flex-col outline-none transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0" data-testid="diet-photo-viewer">
-            {opened !== null ? <Viewer slides={slides} start={opened} /> : null}
+            {opened !== null ? <Viewer slides={slides} start={opened} onDeleted={() => setOpened(null)} /> : null}
           </Dialog.Popup>
         </Dialog.Portal>
       </Dialog.Root>
@@ -83,11 +88,16 @@ type Drag = { id: number; x: number; y: number; dx: number; lastX: number; lastT
  * computador fica numa moldura 3:4 no centro. A foto acompanha o dedo e, ao soltar, vai para a vizinha ou volta: uma
  * arrastada anda uma foto só, como no Instagram (pedido do usuário). Também há as setas da tela e do teclado.
  */
-function Viewer({ slides, start }: { slides: Slide[]; start: number }) {
+function Viewer({ slides, start, onDeleted }: { slides: Slide[]; start: number; onDeleted: () => void }) {
+  const router = useRouter();
   const track = useRef<HTMLDivElement | null>(null);
   const drag = useRef<Drag | null>(null);
   const [index, setIndex] = useState(start);
   const [zoomed, setZoomed] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [removing, startRemoving] = useTransition();
+  const [problem, setProblem] = useState<string | null>(null);
   const { photo, side } = slides[index];
 
   // Direto no elemento: durante o gesto, a foto segue o dedo sem renderizar a cada movimento.
@@ -162,7 +172,21 @@ function Viewer({ slides, start }: { slides: Slide[]; start: number }) {
     show(event.type !== "pointercancel" && (far || quick) ? index + direction : index);
   };
 
+  // Apaga só esta foto (o check-in e as outras ficam). Sem desfazer: o arquivo sai do armazenamento.
+  const remove = () =>
+    startRemoving(async () => {
+      const result = await deletePhotoAction({ id: photo.id });
+      if (!result.ok) {
+        setProblem(result.message);
+        return;
+      }
+      router.refresh();
+      onDeleted();
+    });
+
   const onKeyDown = (event: KeyboardEvent) => {
+    // Digitando nos campos de corrigir a foto, as setas não trocam de foto.
+    if ((event.target as HTMLElement).closest("[data-photo-edit]")) return;
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
     show(index + (event.key === "ArrowLeft" ? -1 : 1));
@@ -180,6 +204,31 @@ function Viewer({ slides, start }: { slides: Slide[]; start: number }) {
         <span className="ml-auto font-mono text-xs text-muted-foreground max-sm:text-foreground/80" data-testid="diet-photo-position">
           {index + 1} / {slides.length}
         </span>
+        <button
+          type="button"
+          aria-label="Corrigir os dados desta foto"
+          onClick={() => {
+            setConfirming(false);
+            setEditing(true);
+          }}
+          className={roundButton}
+          data-testid="diet-photo-edit"
+        >
+          <PencilSimpleIcon aria-hidden="true" size={16} weight="duotone" />
+        </button>
+        <button
+          type="button"
+          aria-label="Apagar esta foto"
+          onClick={() => {
+            setProblem(null);
+            setEditing(false);
+            setConfirming(true);
+          }}
+          className={roundButton}
+          data-testid="diet-photo-delete"
+        >
+          <TrashIcon aria-hidden="true" size={16} weight="duotone" />
+        </button>
         <Dialog.Close aria-label="Fechar" className={roundButton}>
           <XIcon aria-hidden="true" size={16} weight="bold" />
         </Dialog.Close>
@@ -211,8 +260,94 @@ function Viewer({ slides, start }: { slides: Slide[]; start: number }) {
         <button type="button" onClick={() => show(index - 1)} disabled={index === 0} aria-label="Foto anterior" className={`${roundButton} absolute top-1/2 left-4 -translate-y-1/2 max-sm:hidden`}>
           <CaretLeftIcon aria-hidden="true" size={16} weight="bold" />
         </button>
+        {editing ? (
+          <PhotoEditPanel
+            key={photo.id}
+            photo={photo}
+            onClose={() => setEditing(false)}
+            onSaved={() => {
+              router.refresh();
+              setEditing(false);
+            }}
+          />
+        ) : null}
+        {confirming ? (
+          <div role="alertdialog" aria-label="Apagar foto" className="absolute inset-x-4 bottom-[calc(env(safe-area-inset-bottom)+1rem)] z-20 mx-auto max-w-md space-y-3 rounded-2xl border border-border bg-card/95 p-4 shadow-lg backdrop-blur-xl" data-testid="diet-photo-delete-confirm">
+            <p className="text-sm">
+              Apagar a foto de <span className="font-semibold">{POSE_LABELS[photo.pose]}</span> de {formatDateLong(photo.takenOn)}? O arquivo sai do armazenamento e não dá para desfazer.
+            </p>
+            {problem ? (
+              <p role="alert" className="text-xs text-destructive">
+                {problem}
+              </p>
+            ) : null}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setConfirming(false)} disabled={removing} className="h-9 rounded-lg border border-border px-3 text-xs font-medium outline-none transition-colors hover:bg-white/[0.06] focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-40">
+                Cancelar
+              </button>
+              <button type="button" onClick={remove} disabled={removing} className="h-9 rounded-lg bg-destructive/15 px-3 text-xs font-semibold text-destructive outline-none transition-colors hover:bg-destructive/25 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-40" data-testid="diet-photo-delete-confirm-button">
+                {removing ? "Apagando…" : "Apagar foto"}
+              </button>
+            </div>
+          </div>
+        ) : null}
         <button type="button" onClick={() => show(index + 1)} disabled={index === slides.length - 1} aria-label="Próxima foto" className={`${roundButton} absolute top-1/2 right-4 -translate-y-1/2 max-sm:hidden`}>
           <CaretRightIcon aria-hidden="true" size={16} weight="bold" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const POSE_OPTIONS = POSE_ORDER.map((value) => ({ value, label: POSE_LABELS[value] }));
+
+/** Corrige a data, a pose, o jejum e a observação de uma foto, sem trocar o arquivo. */
+function PhotoEditPanel({ photo, onClose, onSaved }: { photo: DietPhotoView; onClose: () => void; onSaved: () => void }) {
+  const [takenOn, setTakenOn] = useState<string>(photo.takenOn);
+  const [pose, setPose] = useState<string>(photo.pose);
+  const [fasted, setFasted] = useState(photo.fasted ?? false);
+  const [notes, setNotes] = useState(photo.notes ?? "");
+  const [problem, setProblem] = useState<string | null>(null);
+  const [saving, startSaving] = useTransition();
+
+  const save = () =>
+    startSaving(async () => {
+      const result = await updatePhotoAction({ id: photo.id, checkInId: photo.checkInId, takenOn, pose, fasted: photo.fasted === null && !fasted ? null : fasted, notes });
+      if (!result.ok) {
+        setProblem(result.message);
+        return;
+      }
+      onSaved();
+    });
+
+  return (
+    <div role="dialog" aria-label="Corrigir foto" data-photo-edit className="absolute inset-x-4 bottom-[calc(env(safe-area-inset-bottom)+1rem)] z-20 mx-auto max-w-md space-y-3 rounded-2xl border border-border bg-card/95 p-4 shadow-lg backdrop-blur-xl" data-testid="diet-photo-edit-panel">
+      <div className="grid grid-cols-2 gap-3">
+        <label className="text-[length:var(--fs-11)] text-muted-foreground">
+          Data
+          <DatePicker value={takenOn} onChange={setTakenOn} min="2000-01-01" aria-label="Data da foto" />
+        </label>
+        <div className="text-[length:var(--fs-11)] text-muted-foreground">
+          Pose
+          <Picker options={POSE_OPTIONS} value={pose} onValueChange={setPose} aria-label="Pose da foto" />
+        </div>
+      </div>
+      <label className="flex items-center gap-2 text-xs text-muted-foreground">
+        <input type="checkbox" checked={fasted} onChange={(event) => setFasted(event.target.checked)} />
+        Em jejum
+      </label>
+      <input value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={200} aria-label="Observação da foto" placeholder="Observação" className={inputClass} />
+      {problem ? (
+        <p role="alert" className="text-xs text-destructive">
+          {problem}
+        </p>
+      ) : null}
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onClose} disabled={saving} className="h-9 rounded-lg border border-border px-3 text-xs font-medium outline-none transition-colors hover:bg-white/[0.06] focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-40">
+          Cancelar
+        </button>
+        <button type="button" onClick={save} disabled={saving} className="h-9 rounded-lg bg-primary/15 px-3 text-xs font-semibold text-primary outline-none transition-colors hover:bg-primary/25 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-40" data-testid="diet-photo-edit-save">
+          {saving ? "Salvando…" : "Salvar"}
         </button>
       </div>
     </div>

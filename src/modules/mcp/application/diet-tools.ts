@@ -17,6 +17,7 @@ import {
   saveItemMacros,
   savePhase,
   savePlan,
+  updatePhotoFields,
 } from "@/modules/diet/application/diet-editing";
 import {
   adjustmentSchema,
@@ -31,7 +32,9 @@ import {
   PHASE_KINDS,
   phaseSchema,
   PLAN_KINDS,
+  photoFieldsSchema,
   planStructureSchema,
+  POSES,
   savePlanSchema,
 } from "@/modules/diet/application/diet-input";
 import { getDietPlanDetail, getDietSummary, type DietPeriod, type DietPlanSummary } from "@/modules/diet/application/get-diet-view";
@@ -545,6 +548,40 @@ const saveEventTool: ToolDefinition = {
   },
 };
 
+const savePhotoInput = z.object({
+  id: dietId.describe("A foto (diet_photos.id, em consultar_tabela ou nas fotos de resumo_dieta). Envie só os campos que mudam; null apaga o campo."),
+  takenOn: dateOnly.optional().describe("Dia em que a foto foi tirada, 'AAAA-MM-DD'."),
+  pose: z.enum(POSES).optional().describe("FRONT (frente), LEFT (perfil esquerdo), BACK (costas), RIGHT (perfil direito) ou OTHER."),
+  fasted: z.boolean().nullable().optional().describe("true se foi em jejum."),
+  checkInId: dietId.nullable().optional().describe("O check-in a que a foto pertence (diet_check_ins.id); null a deixa sem check-in."),
+  notes: text("Observação da foto."),
+});
+
+const savePhotoTool: ToolDefinition = {
+  name: "salvar_foto_dieta",
+  title: "Corrigir os dados de uma foto",
+  access: "write",
+  description:
+    "Corrige a data, a pose, o jejum, o check-in ou a observação de uma foto que já existe. Não envia nem troca o arquivo: as fotos se enviam pela tela (e se apagam por apagar_da_dieta).",
+  schema: savePhotoInput,
+  async run(args: z.infer<typeof savePhotoInput>, context) {
+    return inDiet(
+      context,
+      "fotos",
+      [args.id],
+      async (db) => {
+        const merged = await merge(args, "Foto não encontrada. Veja os ids em resumo_dieta.", async (id) => {
+          const row = await db.dietPhoto.findFirst({ where: { id } });
+          return row ? { id: row.id, checkInId: row.checkInId, takenOn: dayOf(row.takenOn), pose: row.pose, fasted: row.fasted, notes: row.notes } : null;
+        });
+        await updatePhotoFields(check(photoFieldsSchema, merged));
+        return { id: args.id };
+      },
+      (result) => ({ message: "Foto salva.", extra: { id: result.id } }),
+    );
+  },
+};
+
 const saveAdjustmentInput = z.object({
   ...recordIds("diet_adjustments.id"),
   planId: dietId.optional().describe("A dieta ajustada (diet_plans.id). Obrigatório ao criar."),
@@ -630,5 +667,6 @@ export const DIET_WRITE_TOOLS: readonly ToolDefinition[] = [
   savePhaseTool,
   saveEventTool,
   saveAdjustmentTool,
+  savePhotoTool,
   deleteTool,
 ].map(sensitive);

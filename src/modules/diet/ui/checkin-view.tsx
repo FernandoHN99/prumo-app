@@ -7,6 +7,7 @@ import type { DietCheckInView, DietPeriod, DietPeriodDetail, DietPlanDetail } fr
 import { formatDateLong, formatDateShort } from "@/modules/diet/domain/dates";
 import { dietsOfPeriod } from "@/modules/diet/domain/periods";
 import { checkInName, EVENT_CATEGORY_LABELS, formatKcal, formatKg, formatOneDecimal, formatPeriod, formatSignedGrams, formatSignedKg, HUNGER_LABELS, planFileUrl } from "@/modules/diet/ui/diet-format";
+import { EventActions, PlanManageButtons } from "@/modules/diet/ui/diet-manage";
 import { DayTypeTiles } from "@/modules/diet/ui/diet-summary";
 import { PhotoComparison } from "@/modules/diet/ui/photo-comparison";
 import { PlanDetailsButton } from "@/modules/diet/ui/plan-details";
@@ -74,6 +75,7 @@ export function CheckInView({ detail }: { detail: DietPeriodDetail }) {
                   <span className="font-mono text-xs text-muted-foreground">{formatDateShort(event.date)}</span>
                   <Badge tone="spent">{EVENT_CATEGORY_LABELS[event.category]}</Badge>
                   <span>{event.description}</span>
+                  <EventActions event={event} />
                 </li>
               ))}
             </ul>
@@ -127,7 +129,8 @@ function DietPanel({ detail }: { detail: DietPeriodDetail }) {
                 <Badge tone="primary">{entry.carried ? "mantida" : "nova"}</Badge>
                 <span className="text-xs text-muted-foreground">{formatPeriod(entry.summary.startDate, entry.summary.endDate)}</span>
                 <div className="ml-auto flex gap-2">
-                  <PlanDetailsButton plan={plan} adjustments={adjustments} />
+                  <PlanDetailsButton plan={plan} adjustments={adjustments} newAdjustmentDate={period.lastDate} />
+                  <PlanManageButtons plan={plan} today={detail.today} />
                   <PdfLink plan={entry.summary} />
                 </div>
               </header>

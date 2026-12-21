@@ -12,6 +12,7 @@ import type { DietOverview } from "@/modules/diet/application/get-diet-view";
 import { addDays, daysBetween, formatDateShort, type DateOnly } from "@/modules/diet/domain/dates";
 import { overlapDays, periodAverage } from "@/modules/diet/domain/periods";
 import type { ChartWindow } from "@/modules/diet/ui/diet-charts";
+import { PhasesSection } from "@/modules/diet/ui/diet-manage";
 import { formatKcal, formatKg, formatSignedGrams, formatSignedKg } from "@/modules/diet/ui/diet-format";
 
 const WeightChart = dynamic(() => import("@/modules/diet/ui/diet-charts").then((m) => m.WeightChart), { loading: () => <ChartFallback height={340} /> });
@@ -137,6 +138,8 @@ export function DietOverviewWorkspace({ view }: { view: DietOverview }) {
         <h2 className="mb-4 text-base font-semibold tracking-[-0.025em]">Calorias e resultado de cada check-in</h2>
         <PeriodsChart periods={view.periods} window={window} />
       </section>
+
+      <PhasesSection phases={view.phases} today={view.today} />
     </>
   );
 }

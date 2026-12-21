@@ -11,13 +11,14 @@ import type { DietAdjustmentView, DietItemView, DietPlanDetail } from "@/modules
 import { formatDateShort } from "@/modules/diet/domain/dates";
 import type { Macros } from "@/modules/diet/domain/macros";
 import { DialogShell, ItemMacrosDialog } from "@/modules/diet/ui/diet-dialogs";
+import { AdjustmentActions, NewAdjustmentButton } from "@/modules/diet/ui/diet-manage";
 import { formatKcal, formatOneDecimal, formatQuantity, SOURCE_LABELS } from "@/modules/diet/ui/diet-format";
 import { EditToast, type EditToastState } from "@/modules/portfolio/ui/edit-toast";
 
 // Os detalhes de uma dieta (spec 137), só quando o usuário pede: as refeições com os números de cada item (e o lápis
-// para corrigir) e os ajustes do período. A consulta do dia a dia é pelo PDF; a tela do check-in mostra só o resumo.
+// para corrigir) e os ajustes do período. Um ajuste novo nasce no último dia do período aberto, que é onde a lista o mostra. A consulta do dia a dia é pelo PDF; a tela do check-in mostra só o resumo.
 
-export function PlanDetailsButton({ plan, adjustments }: { plan: DietPlanDetail; adjustments: DietAdjustmentView[] }) {
+export function PlanDetailsButton({ plan, adjustments, newAdjustmentDate }: { plan: DietPlanDetail; adjustments: DietAdjustmentView[]; newAdjustmentDate: string }) {
   const router = useRouter();
   const sequence = useRef(0);
   const [open, setOpen] = useState(false);
@@ -45,19 +46,26 @@ export function PlanDetailsButton({ plan, adjustments }: { plan: DietPlanDetail;
         wide
       >
         <div className="min-h-0 overflow-y-auto">
-          {adjustments.length > 0 ? (
-            <section aria-label="Ajustes" className="border-b border-border/60 px-5 py-4 sm:px-7">
+          <section aria-label="Ajustes" className="border-b border-border/60 px-5 py-4 sm:px-7">
+            <header className="flex items-center gap-2">
               <h4 className="text-sm font-semibold">Ajustes</h4>
-              <ul className="mt-2 space-y-3">
-                {adjustments.map((adjustment) => (
-                  <li key={adjustment.id} className="text-xs leading-5 text-muted-foreground">
+              <span className="ml-auto">
+                <NewAdjustmentButton planId={summary.id} today={newAdjustmentDate} />
+              </span>
+            </header>
+            {adjustments.length === 0 ? <p className="mt-2 text-xs text-muted-foreground">Nenhum ajuste neste período.</p> : null}
+            <ul className="mt-2 space-y-3">
+              {adjustments.map((adjustment) => (
+                <li key={adjustment.id} className="flex items-start gap-2 text-xs leading-5 text-muted-foreground">
+                  <span className="min-w-0">
                     <span className="mr-2 font-mono text-foreground">{formatDateShort(adjustment.date)}</span>
                     <span className="whitespace-pre-line">{adjustment.description}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
+                  </span>
+                  <AdjustmentActions planId={summary.id} adjustment={adjustment} />
+                </li>
+              ))}
+            </ul>
+          </section>
           <Meals plan={plan} onEdit={setEditing} />
         </div>
       </DialogShell>

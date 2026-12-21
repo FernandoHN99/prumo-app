@@ -138,6 +138,25 @@ test("check-ins, fase, evento e ajuste entram no resumo pelo número do check-in
   assert.equal((await ok(principal(alice), "detalhe_dieta", { id: PLAN })).ajustes.length, 1);
 });
 
+test("corrigir os dados de uma foto não mexe no arquivo, e a foto de outra pessoa não serve", { skip: !isolated }, async () => {
+  const photo = randomUUID();
+  await prisma.dietPhoto.create({ data: { id: photo, userId: alice, checkInId: FIRST, takenOn: new Date("2026-11-24"), pose: "FRONT", fileKey: `users/${alice}/diet/${photo}.jpg`, contentType: "image/jpeg", bytes: 10 } });
+
+  const saved = await ok(principal(alice), "salvar_foto_dieta", { id: photo, pose: "LEFT", takenOn: "2026-11-25", fasted: true, notes: "Em jejum" });
+  assert.equal(saved.id, photo);
+  const row = await prisma.dietPhoto.findUniqueOrThrow({ where: { id: photo } });
+  assert.deepEqual([row.pose, row.takenOn.toISOString().slice(0, 10), row.fasted, row.notes, row.checkInId, row.bytes], ["LEFT", "2026-11-25", true, "Em jejum", FIRST, 10]);
+
+  await ok(principal(alice), "salvar_foto_dieta", { id: photo, checkInId: null });
+  assert.equal((await prisma.dietPhoto.findUniqueOrThrow({ where: { id: photo } })).checkInId, null);
+
+  assert.match((await call(principal(alice), "salvar_foto_dieta", { id: photo })).text, /Nada para alterar/);
+  assert.match((await call(principal(alice), "salvar_foto_dieta", { id: randomUUID(), pose: "BACK" })).text, /não encontrada/);
+  assert.match((await call(principal(alice), "salvar_foto_dieta", { id: photo, checkInId: randomUUID() })).text, /Check-in não encontrado|não encontrad/i);
+  assert.equal((await call(principal(bob), "salvar_foto_dieta", { id: photo, pose: "BACK" })).isError, true, "a foto é de outra pessoa");
+  assert.equal((await prisma.dietPhoto.findUniqueOrThrow({ where: { id: photo } })).pose, "LEFT");
+});
+
 test("pedidos errados explicam o campo e não gravam", { skip: !isolated }, async () => {
   const total = await prisma.dietPlan.count({ where: { userId: alice } });
   for (const [name, args, pattern] of [

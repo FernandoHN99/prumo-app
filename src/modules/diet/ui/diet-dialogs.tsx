@@ -12,7 +12,7 @@ import { field } from "@/components/ui/field";
 import { Picker } from "@/components/ui/picker";
 import { randomId } from "@/lib/random-id";
 import { cn } from "@/lib/utils";
-import type { DietItemView } from "@/modules/diet/application/get-diet-view";
+import type { DietCheckInView, DietEventView, DietItemView, DietPlanDetail } from "@/modules/diet/application/get-diet-view";
 import { isCatalogSource } from "@/modules/diet/domain/foods";
 import { EVENT_CATEGORY_LABELS, POSE_LABELS, SOURCE_LABELS } from "@/modules/diet/ui/diet-format";
 import { backdropClass, Field, inputClass, primaryButtonClass, secondaryButtonClass } from "@/modules/portfolio/ui/edit-dialogs";
@@ -52,7 +52,7 @@ export function DialogShell({ open, onOpenChange, title, description, testId, wi
   );
 }
 
-function Footer({ saving, error, onClose, label = "Salvar" }: { saving: boolean; error: string | null; onClose: () => void; label?: string }) {
+export function Footer({ saving, error, onClose, label = "Salvar" }: { saving: boolean; error: string | null; onClose: () => void; label?: string }) {
   return (
     <footer className="border-t border-border/70 px-5 py-4 sm:px-6">
       {error ? (
@@ -72,7 +72,7 @@ function Footer({ saving, error, onClose, label = "Salvar" }: { saving: boolean;
   );
 }
 
-function Grid({ children }: { children: ReactNode }) {
+export function Grid({ children }: { children: ReactNode }) {
   return <div className="grid gap-4 sm:grid-cols-2">{children}</div>;
 }
 
@@ -194,21 +194,24 @@ function Area({ label, value, onChange, testId }: { label: string; value: string
   );
 }
 
-function CheckInForm({ today, onClose, onDone }: { today: string; onClose: () => void; onDone: (result: DietActionResult) => void }) {
-  const [id] = useState(() => randomId());
-  const [date, setDate] = useState(today);
-  const [weight, setWeight] = useState("");
-  const [approx, setApprox] = useState(false);
-  const [diet, setDiet] = useState("");
-  const [training, setTraining] = useState("");
-  const [note, setNote] = useState("");
-  const [freeMeals, setFreeMeals] = useState("");
-  const [hunger, setHunger] = useState<Record<string, string>>({});
-  const [digestion, setDigestion] = useState("");
-  const [sleep, setSleep] = useState("");
-  const [gut, setGut] = useState("");
-  const [performance, setPerformance] = useState("");
-  const [extra, setExtra] = useState("");
+const asText = (value: number | null | undefined) => (value === null || value === undefined ? "" : String(value).replace(".", ","));
+
+/** Novo check-in (com as fotos) ou, com `initial`, a correção de um salvo; as fotos de um check-in salvo se tratam uma a uma no visualizador. */
+export function CheckInForm({ today, initial, onClose, onDone }: { today: string; initial?: DietCheckInView; onClose: () => void; onDone: (result: DietActionResult) => void }) {
+  const [id] = useState(() => initial?.id ?? randomId());
+  const [date, setDate] = useState(initial?.date ?? today);
+  const [weight, setWeight] = useState(asText(initial?.weightKg));
+  const [approx, setApprox] = useState(initial?.weightApprox ?? false);
+  const [diet, setDiet] = useState(asText(initial?.adherenceDiet));
+  const [training, setTraining] = useState(asText(initial?.adherenceTraining));
+  const [note, setNote] = useState(initial?.adherenceNote ?? "");
+  const [freeMeals, setFreeMeals] = useState(initial?.freeMeals ?? "");
+  const [hunger, setHunger] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(initial?.hunger ?? {}).map(([key, value]) => [key, String(value)])));
+  const [digestion, setDigestion] = useState(initial?.digestion ?? "");
+  const [sleep, setSleep] = useState(initial?.sleep ?? "");
+  const [gut, setGut] = useState(initial?.gut ?? "");
+  const [performance, setPerformance] = useState(initial?.training ?? "");
+  const [extra, setExtra] = useState(initial?.extra ?? "");
   const [fasted, setFasted] = useState(true);
   const [photos, setPhotos] = useState<Partial<Record<(typeof POSES)[number], File>>>({});
   const [error, setError] = useState<string | null>(null);
@@ -240,6 +243,8 @@ function CheckInForm({ today, onClose, onDone }: { today: string; onClose: () =>
         gut,
         training: performance,
         extra,
+        // A mensagem original do relato não aparece na tela: sem isto, corrigir o check-in a apagaria.
+        report: initial?.report ?? null,
       });
 
       if (!result.ok) {
@@ -247,7 +252,7 @@ function CheckInForm({ today, onClose, onDone }: { today: string; onClose: () =>
         return;
       }
 
-      for (const pose of POSES) {
+      for (const pose of initial ? [] : POSES) {
         const file = photos[pose];
         if (!file) continue;
         const upload = await uploadPhoto({ id: randomId(), checkInId: id, takenOn: date, pose, fasted }, file);
@@ -268,7 +273,7 @@ function CheckInForm({ today, onClose, onDone }: { today: string; onClose: () =>
       <div className="min-h-0 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
         <Grid>
           <Field label="Data">
-            <DatePicker value={date} onChange={setDate} max={today} min="2000-01-01" aria-label="Data do check-in" />
+            <DatePicker value={date} onChange={setDate} max={initial ? undefined : today} min="2000-01-01" aria-label="Data do check-in" />
           </Field>
           <Field label="Peso atual em jejum (kg)">
             <input value={weight} onChange={(event) => setWeight(event.target.value)} inputMode="decimal" className={cn(inputClass, "font-mono")} data-testid="diet-checkin-weight" />
@@ -316,6 +321,7 @@ function CheckInForm({ today, onClose, onDone }: { today: string; onClose: () =>
         <Area label="Performance no treino (pump, energia…)" value={performance} onChange={setPerformance} />
         <Area label="Observação adicional" value={extra} onChange={setExtra} testId="diet-checkin-extra" />
 
+        {initial ? null : (
         <fieldset className="rounded-xl border border-border/70 p-3">
           <legend className="px-1 text-[length:var(--fs-10)] tracking-[0.08em] text-muted-foreground uppercase">Fotos</legend>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -332,6 +338,7 @@ function CheckInForm({ today, onClose, onDone }: { today: string; onClose: () =>
             Fotos em jejum
           </label>
         </fieldset>
+        )}
       </div>
       <Footer saving={saving} error={error} onClose={onClose} />
     </form>
@@ -342,18 +349,18 @@ function CheckInForm({ today, onClose, onDone }: { today: string; onClose: () =>
 
 const CATEGORIES = ["HEALTH", "INJURY", "TRAVEL", "FAMILY", "SOCIAL", "OTHER"] as const;
 
-function EventForm({ today, onClose, onDone }: { today: string; onClose: () => void; onDone: (result: DietActionResult) => void }) {
-  const [id] = useState(() => randomId());
-  const [date, setDate] = useState(today);
-  const [category, setCategory] = useState<string>("HEALTH");
-  const [description, setDescription] = useState("");
+export function EventForm({ today, initial, onClose, onDone }: { today: string; initial?: DietEventView; onClose: () => void; onDone: (result: DietActionResult) => void }) {
+  const [id] = useState(() => initial?.id ?? randomId());
+  const [date, setDate] = useState(initial?.date ?? today);
+  const [category, setCategory] = useState<string>(initial?.category ?? "HEALTH");
+  const [description, setDescription] = useState(initial?.description ?? "");
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     startSaving(async () => {
-      const result = await saveEventAction({ id, date, category, description });
+      const result = await saveEventAction({ id, date, endDate: initial?.endDate ?? null, category, description });
       if (!result.ok) return setError(result.message);
       onDone(result);
       onClose();
@@ -382,20 +389,23 @@ function EventForm({ today, onClose, onDone }: { today: string; onClose: () => v
 
 // ---------------------------------------------------------------------------------------------------- dieta
 
-function PlanForm({ today, onClose, onDone }: { today: string; onClose: () => void; onDone: (result: DietActionResult) => void }) {
-  const [id] = useState(() => randomId());
-  const [label, setLabel] = useState("");
-  const [title, setTitle] = useState("");
-  const [professional, setProfessional] = useState("");
-  const [startDate, setStartDate] = useState(today);
-  const [dayStructure, setDayStructure] = useState("");
-  const [cycle, setCycle] = useState("");
-  const [water, setWater] = useState("");
-  const [notes, setNotes] = useState("");
-  const [feedback, setFeedback] = useState("");
-  const [cardio, setCardio] = useState("");
-  const [freeMealRule, setFreeMealRule] = useState("");
-  const [next, setNext] = useState("");
+/** Nova dieta (com o PDF) ou, com `initial`, a correção dos dados de uma salva; as refeições e os macros não mudam. */
+export function PlanForm({ today, initial, onClose, onDone }: { today: string; initial?: DietPlanDetail; onClose: () => void; onDone: (result: DietActionResult) => void }) {
+  const saved = initial?.summary;
+  const [id] = useState(() => saved?.id ?? randomId());
+  const [label, setLabel] = useState(saved?.label ?? "");
+  const [title, setTitle] = useState(saved?.title ?? "");
+  const [professional, setProfessional] = useState(saved?.professional ?? "");
+  const [startDate, setStartDate] = useState(saved?.startDate ?? today);
+  const [endDate, setEndDate] = useState(saved?.endDate ?? "");
+  const [dayStructure, setDayStructure] = useState(saved?.dayStructure ?? "");
+  const [cycle, setCycle] = useState(saved?.cycle ?? "");
+  const [water, setWater] = useState(asText(saved?.waterLiters));
+  const [notes, setNotes] = useState(initial?.notes ?? "");
+  const [feedback, setFeedback] = useState(saved?.coachFeedback ?? "");
+  const [cardio, setCardio] = useState(saved?.cardio ?? "");
+  const [freeMealRule, setFreeMealRule] = useState(saved?.freeMealRule ?? "");
+  const [next, setNext] = useState(saved?.nextCheckInOn ?? "");
   const [pdf, setPdf] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
@@ -403,7 +413,7 @@ function PlanForm({ today, onClose, onDone }: { today: string; onClose: () => vo
   const submit = (event: FormEvent) => {
     event.preventDefault();
     startSaving(async () => {
-      const result = await savePlanAction({ id, label, title, professional, receivedOn: today, startDate, dayStructure, cycle, waterLiters: water, notes, coachFeedback: feedback, cardio, freeMealRule, nextCheckInOn: next || null });
+      const result = await savePlanAction({ id, label, title, professional, kind: saved?.kind, receivedOn: saved ? saved.receivedOn : today, startDate, endDate: endDate || null, sourceText: initial?.sourceText ?? null, dayStructure, cycle, waterLiters: water, notes, coachFeedback: feedback, cardio, freeMealRule, nextCheckInOn: next || null });
       if (!result.ok) return setError(result.message);
 
       if (pdf) {
@@ -431,6 +441,11 @@ function PlanForm({ today, onClose, onDone }: { today: string; onClose: () => vo
             <DatePicker value={startDate} onChange={setStartDate} min="2000-01-01" aria-label="Início da dieta" />
           </Field>
         </Grid>
+        {saved ? (
+          <Field label="Fim (vazio: vale até a véspera da próxima)">
+            <DatePicker value={endDate} onChange={setEndDate} min="2000-01-01" aria-label="Fim da dieta" clearable />
+          </Field>
+        ) : null}
         <Field label="Título">
           <input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={120} className={inputClass} />
         </Field>
@@ -472,7 +487,7 @@ function PlanForm({ today, onClose, onDone }: { today: string; onClose: () => vo
           <input type="file" accept="application/pdf" className="sr-only" aria-label="PDF da dieta" onChange={(event) => setPdf(event.target.files?.[0] ?? null)} />
         </label>
         <p className="text-[length:var(--fs-11)] text-muted-foreground">
-          Depois de salvar, peça ao assistente pelo MCP: &quot;leia o PDF da dieta {label || "nova"} e cadastre as refeições com os macros&quot;.
+          {saved ? "As refeições e os macros não mudam aqui." : `Depois de salvar, peça ao assistente pelo MCP: "leia o PDF da dieta ${label || "nova"} e cadastre as refeições com os macros".`}
         </p>
       </div>
       <Footer saving={saving} error={error} onClose={onClose} />

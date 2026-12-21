@@ -40,6 +40,8 @@ export type DietCheckInView = {
   gut: string | null;
   training: string | null;
   extra: string | null;
+  /** A mensagem original do relato, que a tela não mostra mas guarda ao corrigir o check-in. */
+  report: string | null;
   photos: DietPhotoView[];
   /** Contra o check-in anterior com peso. */
   step: WeightStep | null;
@@ -173,6 +175,7 @@ function checkInViews(data: Loaded): DietCheckInView[] {
     gut: checkIn.gut,
     training: checkIn.training,
     extra: checkIn.extra,
+    report: checkIn.report,
     photos: data.photos
       .filter((photo) => photo.checkInId === checkIn.id)
       .map((photo) => ({ id: photo.id, checkInId: photo.checkInId, takenOn: day(photo.takenOn), pose: photo.pose, fasted: photo.fasted, width: photo.width, height: photo.height, notes: photo.notes })),

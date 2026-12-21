@@ -10,6 +10,7 @@ import { getDietPeriod } from "@/modules/diet/application/get-diet-view";
 import { formatDateShort } from "@/modules/diet/domain/dates";
 import { CheckInView } from "@/modules/diet/ui/checkin-view";
 import { DeleteCheckInButton } from "@/modules/diet/ui/diet-dialogs";
+import { EditCheckInButton } from "@/modules/diet/ui/diet-manage";
 import { checkInName, PHASE_KIND_LABELS } from "@/modules/diet/ui/diet-format";
 import { DietPage } from "@/modules/diet/ui/diet-page";
 import { DietShell } from "@/modules/diet/ui/diet-shell";
@@ -52,6 +53,7 @@ export default async function DietCheckInPage({ params }: { params: Promise<{ id
           <CaretRightIcon aria-hidden="true" size={14} weight="bold" />
         </Link>
       ) : null}
+      <EditCheckInButton checkIn={period.checkIn} today={detail.today} label={checkInName(period.number, period.startDate)} />
       <DeleteCheckInButton id={period.id} label={checkInName(period.number, period.startDate)} />
     </>
   );

@@ -196,7 +196,7 @@ const INCOME_WRITE_TOOLS = [
 // Saúde (o comportamento delas é de mcp-write-health.test.ts).
 const HEALTH_WRITE_TOOLS = ["salvar_remedio", "excluir_remedio", "registrar_doses", "corrigir_dose", "apagar_doses"];
 // Dieta (o comportamento delas é de mcp-write-diet.test.ts).
-const DIET_WRITE_TOOLS = ["salvar_dieta", "salvar_macros_dieta", "salvar_alimento_dieta", "salvar_checkin", "salvar_fase_dieta", "salvar_evento_dieta", "salvar_ajuste_dieta", "apagar_da_dieta"];
+const DIET_WRITE_TOOLS = ["salvar_dieta", "salvar_macros_dieta", "salvar_alimento_dieta", "salvar_checkin", "salvar_fase_dieta", "salvar_evento_dieta", "salvar_ajuste_dieta", "salvar_foto_dieta", "apagar_da_dieta"];
 const ALL_WRITE_TOOLS = [...WRITE_TOOLS, ...FAMILY_WRITE_TOOLS, ...INCOME_WRITE_TOOLS, ...HEALTH_WRITE_TOOLS, ...DIET_WRITE_TOOLS];
 
 test("tools/list: a leitura vê 10 ferramentas; a escrita vê as de gravação, anotadas, com esquema válido", { skip: !isolated }, async () => {
