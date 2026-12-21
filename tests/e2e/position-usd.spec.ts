@@ -10,6 +10,13 @@ test.beforeEach(async ({ page }) => {
   await stubQuoteChecks(page);
 });
 
+// Os ativos que não são em dólar têm nomes que variam por conta ("Bitcoin 01"...): pega o primeiro da lista.
+async function nonUsdAsset(page: Page) {
+  const link = page.getByTestId("position-row").getByRole("link", { name: /^Bitcoin/ }).first();
+  await expect(link).toBeVisible();
+  return ((await link.textContent()) ?? "").trim();
+}
+
 async function openMovement(page: Page, asset: string) {
   await openPositionPage(page, asset);
   await page.getByRole("button", { name: "Movimentar", exact: true }).click();
@@ -63,7 +70,7 @@ test("ativo em dólar: um câmbio longe do cotado avisa sem bloquear", async ({ 
 
 test("ativo que não é em dólar não pede o valor em US$", async ({ page }) => {
   test.skip(!(await openEditableMonth(page)), "Nenhum mês aberto para editar.");
-  const dialog = await openMovement(page, "Bitcoin");
+  const dialog = await openMovement(page, await nonUsdAsset(page));
   await toValues(dialog);
   await expect(dialog.getByTestId("usd-entry")).toHaveCount(0);
   await closeForm(dialog);
@@ -80,6 +87,6 @@ test("o card de rendimento abre o detalhamento em dólar, só nas posições em 
   await page.keyboard.press("Escape");
 
   await page.goto("/posicoes");
-  await openPositionPage(page, "Bitcoin");
+  await openPositionPage(page, await nonUsdAsset(page));
   await expect(page.getByTestId("position-usd-breakdown")).toHaveCount(0);
 });

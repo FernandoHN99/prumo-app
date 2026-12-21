@@ -101,7 +101,8 @@ test("uma meta sem posição aparece para comprar", async ({ page }) => {
   const panel = page.getByRole("region", { name: "Comprar e vender" });
   const row = panel.getByRole("row").filter({ hasText: "IPCA · Curto" });
   await expect(row).toContainText("0,0%");
-  await expect(row).toContainText("10,0%");
+  // A meta vem do plano da conta e muda quando o usuário a ajusta: só exige uma meta positiva.
+  await expect(row).toContainText(/(?<![\d,])(?!0,0%)\d+,\d%/);
   await expect(row).toContainText("-R$");
   await expect(panel.getByText(/Comprar · \d+/)).toBeVisible();
 });
