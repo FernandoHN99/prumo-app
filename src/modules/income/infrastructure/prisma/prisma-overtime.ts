@@ -1,21 +1,26 @@
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import type { UnitOfWork } from "@/core/unit-of-work";
+import { competenceDate, competenceOf, type Competence } from "@/lib/competence";
+import { decimalToCents } from "@/lib/money";
 import { SCOPED_USER } from "@/lib/scoped-prisma";
 import { readOvertimeRules, recomputeImportedTotals } from "@/modules/income/application/overtime-data";
-import {
-  OvertimeUniqueConflict,
-  type DeletedOvertimeMonth,
-  type OvertimeMonthData,
-  type OvertimeRepository,
-  type PaymentRow,
-  type RuleRow,
-} from "@/modules/income/application/ports/overtime";
+import { OvertimeUniqueConflict, type DeletedOvertimeMonth, type OvertimeRepository } from "@/modules/income/application/ports/overtime";
+import type { OvertimeMonth } from "@/modules/income/domain/entities/overtime-month";
 import type { DayType } from "@/modules/income/domain/overtime";
+import type { RuleInput } from "@/modules/income/domain/overtime-edit-rules";
+import {
+  OVERTIME_MONTH_INCLUDE,
+  OvertimeMonthMapper,
+  OvertimePaymentMapper,
+  OvertimeRuleMapper,
+} from "@/modules/income/infrastructure/prisma/overtime-month-mapper";
 
-// Adaptador do Prisma das horas extras (spec 142, F5). O cliente está preso ao usuário; a leitura da regra e o
-// recálculo dos meses importados são os de `overtime-data.ts`, comuns à importação da folha.
+// Adaptador do Prisma das horas extras (spec 142, F5; mapper desde a F7). O cliente está preso ao usuário; a leitura
+// da regra e o recálculo dos meses importados são os de `overtime-data.ts`, comuns à importação da folha.
 
 type Transaction = Prisma.TransactionClient;
+
+const isoDate = (date: Date) => date.toISOString().slice(0, 10);
 
 function isUniqueViolation(error: unknown) {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
@@ -30,22 +35,60 @@ type Bundle = {
 export class PrismaOvertimeRepository implements OvertimeRepository {
   constructor(private readonly db: Transaction) {}
 
-  async monthById(id: string) {
-    const month = await this.db.overtimeMonth.findFirst({ where: { id }, select: { id: true, shortfallHours: true } });
-    return month ? { id: month.id, shortfallHours: month.shortfallHours.toString() } : null;
+  async findById(id: string) {
+    const row = await this.db.overtimeMonth.findFirst({ where: { id }, include: OVERTIME_MONTH_INCLUDE });
+    return row ? OvertimeMonthMapper.toDomain(row) : null;
   }
 
-  async monthAt(month: Date) {
-    const found = await this.db.overtimeMonth.findFirst({ where: { month }, select: { id: true, shortfallHours: true } });
-    return found ? { id: found.id, shortfallHours: found.shortfallHours.toString() } : null;
+  async findAt(month: Competence) {
+    const row = await this.db.overtimeMonth.findFirst({ where: { month: competenceDate(month) }, include: OVERTIME_MONTH_INCLUDE });
+    return row ? OvertimeMonthMapper.toDomain(row) : null;
   }
 
-  async monthTaken(month: Date, exceptId?: string) {
-    return (await this.db.overtimeMonth.findFirst({ where: { month, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } })) !== null;
+  async monthTaken(month: Competence, exceptId?: string) {
+    const where = { month: competenceDate(month), ...(exceptId ? { id: { not: exceptId } } : {}) };
+    return (await this.db.overtimeMonth.findFirst({ where, select: { id: true } })) !== null;
+  }
+
+  async create(month: OvertimeMonth) {
+    await this.unique(() => this.db.overtimeMonth.create({ data: { ...OvertimeMonthMapper.toPrisma(month), id: month.id.toString(), userId: SCOPED_USER } }));
+    await this.savePayments(month);
+  }
+
+  async save(month: OvertimeMonth) {
+    await this.unique(() => this.db.overtimeMonth.updateMany({ where: { id: month.id.toString() }, data: OvertimeMonthMapper.toPrisma(month) }));
+    await this.savePayments(month);
+  }
+
+  /**
+   * Os pagamentos saem e voltam como estão no agregado (com o id e a data de criação dos que já existiam), o que deixa
+   * trocar o holerite de dois pagamentos sem esbarrar na unicidade.
+   */
+  private async savePayments(month: OvertimeMonth) {
+    if (!month.paymentsChanged) {
+      return;
+    }
+
+    const overtimeMonthId = month.id.toString();
+    await this.db.overtimePayment.deleteMany({ where: { overtimeMonthId } });
+
+    if (month.payments.length > 0) {
+      const data = month.payments.map((payment) => ({ ...OvertimePaymentMapper.toPrisma(payment), userId: SCOPED_USER, overtimeMonthId }));
+      await this.unique(() => this.db.overtimePayment.createMany({ data }));
+    }
+  }
+
+  private async unique(write: () => Promise<unknown>) {
+    try {
+      await write();
+    } catch (error) {
+      throw isUniqueViolation(error) ? new OvertimeUniqueConflict() : error;
+    }
   }
 
   async dayDate(dayId: string, monthId: string) {
-    return (await this.db.overtimeDay.findFirst({ where: { id: dayId, overtimeMonthId: monthId }, select: { date: true } }))?.date ?? null;
+    const row = await this.db.overtimeDay.findFirst({ where: { id: dayId, overtimeMonthId: monthId }, select: { date: true } });
+    return row ? isoDate(row.date) : null;
   }
 
   async setDayType(dayId: string, dayType: DayType, manualType: boolean) {
@@ -54,40 +97,11 @@ export class PrismaOvertimeRepository implements OvertimeRepository {
 
   async days(monthId: string) {
     const rows = await this.db.overtimeDay.findMany({ where: { overtimeMonthId: monthId }, orderBy: { date: "asc" }, select: { date: true, hours: true, dayType: true } });
-    return rows.map((row) => ({ date: row.date, hours: row.hours.toString(), dayType: row.dayType as DayType }));
+    return rows.map((row) => ({ date: isoDate(row.date), hours: decimalToCents(row.hours), dayType: row.dayType as DayType }));
   }
 
   rules() {
     return readOvertimeRules(this.db);
-  }
-
-  async saveMonth(id: string, data: OvertimeMonthData, exists: boolean) {
-    try {
-      if (exists) {
-        await this.db.overtimeMonth.updateMany({ where: { id }, data: data as Prisma.OvertimeMonthUncheckedUpdateManyInput });
-      } else {
-        await this.db.overtimeMonth.create({ data: { ...data, id, userId: SCOPED_USER } as Prisma.OvertimeMonthUncheckedCreateInput });
-      }
-    } catch (error) {
-      throw isUniqueViolation(error) ? new OvertimeUniqueConflict() : error;
-    }
-  }
-
-  async paymentsCreatedAt(monthId: string) {
-    const stored = await this.db.overtimePayment.findMany({ where: { overtimeMonthId: monthId }, select: { id: true, createdAt: true } });
-    return new Map(stored.map((payment) => [payment.id, payment.createdAt]));
-  }
-
-  async replacePayments(monthId: string, payments: readonly PaymentRow[]) {
-    await this.db.overtimePayment.deleteMany({ where: { overtimeMonthId: monthId } });
-
-    if (payments.length > 0) {
-      try {
-        await this.db.overtimePayment.createMany({ data: payments.map((payment) => ({ ...payment, userId: SCOPED_USER, overtimeMonthId: monthId })) });
-      } catch (error) {
-        throw isUniqueViolation(error) ? new OvertimeUniqueConflict() : error;
-      }
-    }
   }
 
   async deleteMonth(id: string) {
@@ -100,7 +114,7 @@ export class PrismaOvertimeRepository implements OvertimeRepository {
     await this.db.overtimeMonth.deleteMany({ where: { id } });
     const { days, payments, ...month } = row;
     const bundle: Bundle = { month, days, payments };
-    return { month: row.month, detail: bundle } as unknown as DeletedOvertimeMonth;
+    return { month: competenceOf(row.month), detail: bundle } as DeletedOvertimeMonth;
   }
 
   async restoreMonth(stored: DeletedOvertimeMonth) {
@@ -116,11 +130,11 @@ export class PrismaOvertimeRepository implements OvertimeRepository {
     }
   }
 
-  async replaceRules(rules: readonly RuleRow[]) {
+  async replaceRules(rules: readonly RuleInput[]) {
     await this.db.overtimeRule.deleteMany({});
 
     if (rules.length > 0) {
-      await this.db.overtimeRule.createMany({ data: rules.map((rule) => ({ ...rule, userId: SCOPED_USER })) as Prisma.OvertimeRuleCreateManyInput[] });
+      await this.db.overtimeRule.createMany({ data: rules.map((rule) => ({ ...OvertimeRuleMapper.toPrisma(rule), userId: SCOPED_USER })) });
     }
   }
 
