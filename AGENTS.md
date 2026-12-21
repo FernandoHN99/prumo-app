@@ -62,6 +62,10 @@ mexer); o índice e o estado de cada spec, em `.ai/specs/README.md`. Em resumo
   `.env.test`), a mesma que ele usa; não crie outra nem dados do zero ([regra](docs/ai-workflow.md#usuário-de-testes)). Trabalho conferido vai para a `dev` local (commit
   e merge, sem push), onde o usuário testa. Ao terminar, apague a branch e o
   worktree da tarefa: fica só a `dev`.
+- **Cada chat trabalha no próprio worktree, nunca na pasta principal.** Vários chats editando direto a pasta da `dev` ao mesmo
+  tempo misturavam alterações, e cada um encontrava arquivos que não eram seus. Toda tarefa que edita arquivos começa com
+  `git worktree add ../wt-<tarefa> -b <tarefa> dev` e edita, testa e commita só lá; a pasta principal só recebe o `git merge` da
+  tarefa ([Branches](docs/git-workflow.md#branches)). Alterações não commitadas que já estiverem nela são de outro chat: preserve-as.
 - Mudança de modelo de dados segue [docs/backup-format.md](docs/backup-format.md).
 - Depois de cada deploy novo, se o usuário não relatou problema, o agente cria um snapshot novo do Neon, trocando o
   anterior ([regra e snapshot atual em Produção](.ai/context/production.md)).

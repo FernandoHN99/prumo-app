@@ -75,3 +75,34 @@ na [spec 115](../.ai/specs/115-no-dev-quote-button.md)). Se uma voltar a ser nec
 ficar nas duas branches, atrás de uma única condição, para nenhuma subida para a `main`
 precisar desfazer código.
 
+### Cada tarefa no próprio worktree
+
+Toda tarefa que edita arquivos, de qualquer chat ou subagente escritor, usa um
+worktree próprio, criado a partir da `dev`, na pasta irmã da principal. Motivo
+(2026-12-21): vários chats editavam direto a pasta da `dev` ao mesmo tempo,
+misturavam alterações e cada um encontrava arquivos que não eram seus.
+
+```bash
+git worktree add ../wt-<tarefa> -b <tarefa> dev
+```
+
+- O worktree é o único lugar onde a tarefa edita, testa e commita. Ninguém edita a
+  pasta principal: ela só recebe o `git merge <tarefa>`, rodado nela, porque a `dev`
+  está aberta lá e não pode ser aberta em outro worktree. Se ela tiver alterações
+  não commitadas nos mesmos arquivos, o merge para: elas são de outro chat; avise o
+  usuário em vez de mexer nelas.
+- Subagente que escreve código recebe um worktree próprio; nunca dois escritores
+  na mesma pasta.
+- Quando o usuário precisa ver o resultado (tela, fluxo), ele valida antes do merge,
+  num servidor subido no próprio worktree, numa porta a partir de 3200. O passo a
+  passo está na seção 7 da skill [new-task](../.agents/skills/new-task/SKILL.md).
+- Ao concluir, o commit e o merge na `dev` local seguem a autorização acima. Depois
+  do merge, remova o worktree (`git worktree remove ../wt-<tarefa>`) e apague a
+  branch (`git branch -d <tarefa>`).
+- Um worktree nunca leva alterações não commitadas da pasta principal: ele parte do
+  commit da `dev`. Se a tarefa depender de algo ainda não commitado, commite antes
+  ou peça o que falta.
+- Banco de teste: um chat escreve por vez no schema de testes. Antes de rodar um
+  e2e que grava, confirme que nenhum outro chat o está usando. Os servidores de
+  desenvolvimento precisam de porta própria em cada worktree.
+
