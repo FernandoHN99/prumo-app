@@ -10,8 +10,9 @@ os preenchidos ficam fora do Git:
 | `.env.local` | `.env.local.example` | o app na **máquina**, com o Docker ([desenvolvimento local](desenvolvimento-local.md)) | `pnpm dev`, scripts, Prisma e o app no Docker |
 | `.env.test` | `.env.test.example` | os **testes** (contas de teste), por cima do `.env.local` | testes unitários, de integração e de interface |
 
-Os scripts, o Prisma e os testes **nunca** leem o `.env`: para um comando agir na produção, a
-conexão vai na linha de comando (`DATABASE_URL="$PROD_DATABASE_URL_DIRECT" pnpm auth:user list`). O
+Os nomes das variáveis são os mesmos nos três arquivos: o arquivo é que escolhe o ambiente. Os
+scripts, o Prisma e os testes leem o `.env.local` (e o `.env.test`, nos testes); para um comando
+agir na produção, aponte o arquivo dela: `ENV_FILE=.env pnpm auth:user list`. O
 Next.js lê o `.env` por convenção, mas o `.env.local` vale por cima; por isso o modelo local traz
 todas as chaves, e o `pnpm dev` recusa subir com o banco apontando para o Neon
 (`ALLOW_REMOTE_DATABASE=1` libera de propósito).
@@ -19,7 +20,7 @@ todas as chaves, e o `pnpm dev` recusa subir com o banco apontando para o Neon
 | Variável | Onde | Para quê |
 |---|---|---|
 | `DATABASE_URL` | `.env.local`, `.env` e Vercel | conexão do app com o Postgres (na Vercel, a pooled do Neon) |
-| `DATABASE_URL_UNPOOLED` | `.env` e Vercel (Production) | conexão direta, só para `prisma migrate deploy` no build |
+| `DATABASE_URL_UNPOOLED` | `.env` e Vercel (Production) | conexão direta, para `prisma migrate deploy` no build e migrações manuais |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT` | `.env.local` | banco local no Docker (`compose.yaml`) |
 | `BETTER_AUTH_SECRET` | `.env.local`, `.env` e Vercel | segredo das sessões (`openssl rand -base64 32`) |
 | `BETTER_AUTH_URL` | `.env.local` (opcional) | endereço público do app, quando não é o da Vercel nem o localhost |
@@ -37,7 +38,6 @@ todas as chaves, e o `pnpm dev` recusa subir com o banco apontando para o Neon
 | `GEMINI_API_BASE` | `.env.local` | Gemini falso do `compose.yaml` (perfil `ia`), `http://127.0.0.1:4010/v1beta/models` |
 | `DOCUMENT_STORAGE_DIR` | `.env.local` (opcional) | guarda os anexos numa pasta local |
 | `MCP_EXTRA_REDIRECT_URIS` | `.env.local`, `.env` e Vercel | endereços de retorno extras do OAuth do MCP |
-| `PROD_DATABASE_URL`, `PROD_DATABASE_URL_DIRECT` | `.env` | banco de produção para o deploy da função de cotações do Neon e comandos de manutenção |
 
 ## Testes (`.env.test`)
 

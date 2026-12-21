@@ -7,7 +7,7 @@ import { defineConfig } from "@neon/config/v1";
 //   pnpm jobs:build                        # empacota em jobs/neon/dist
 //   cd jobs/neon
 //   neon link                              # projeto de jobs, em aws-us-east-1
-//   neon deploy --env ../../.env          # só as variáveis de `env` abaixo vão para a função
+//   neon deploy --env ../../.env          # o .env de produção; só as variáveis de `env` abaixo vão para a função
 //
 // O passo a passo e os segredos esperados estão em docs/quote-sync-job.md.
 // Os valores de `env` são lidos do ambiente no momento do deploy.
@@ -22,7 +22,9 @@ export default defineConfig({
       source: "./dist",
       bundler: "none",
       env: {
-        PROD_DATABASE_URL: process.env.PROD_DATABASE_URL ?? "",
+        // O Neon injeta na função um DATABASE_URL próprio (o banco do projeto de jobs); o do app, o
+        // DATABASE_URL do .env de produção, entra com este nome, que só existe dentro da função.
+        APP_DATABASE_URL: process.env.DATABASE_URL ?? "",
         COINGECKO_API_KEY: process.env.COINGECKO_API_KEY ?? "",
         FINNHUB_API_KEY: process.env.FINNHUB_API_KEY ?? "",
         ALPHA_VANTAGE_API_KEY: process.env.ALPHA_VANTAGE_API_KEY ?? "",

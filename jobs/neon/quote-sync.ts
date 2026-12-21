@@ -5,7 +5,8 @@ import { syncQuotes } from "../../src/modules/quotes/application/sync-quotes";
 // agendado declarado em `neon.ts`. Ela vive num projeto do Neon só para jobs,
 // numa região com Functions, porque a de São Paulo (aws-sa-east-1), onde está o
 // banco, ainda não tem. O DATABASE_URL que o Neon injeta é o do projeto de
-// jobs; o banco do app chega por PROD_DATABASE_URL.
+// jobs; o banco do app chega por APP_DATABASE_URL, que `neon.ts` preenche com
+// o DATABASE_URL do .env de produção no deploy.
 //
 // A rota é pública, como exige o gatilho. Só responde a chamadas do próprio
 // Neon: ele remove os cabeçalhos X-Neon-* enviados por clientes, então a
@@ -24,11 +25,10 @@ const quoteSyncFunction = {
       return Response.json({ error: "Só o gatilho do Neon chama esta função." }, { status: 403 });
     }
 
-    // A função publicada antes de 2026-12-16 tem o segredo com o nome antigo; aceita os dois até a troca.
-    const databaseUrl = process.env.PROD_DATABASE_URL;
+    const databaseUrl = process.env.APP_DATABASE_URL;
 
     if (!databaseUrl) {
-      return Response.json({ error: "PROD_DATABASE_URL não está configurada." }, { status: 500 });
+      return Response.json({ error: "APP_DATABASE_URL não está configurada." }, { status: 500 });
     }
 
     // Antes do primeiro uso do Prisma, que lê DATABASE_URL ao criar o cliente.

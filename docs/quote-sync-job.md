@@ -66,12 +66,14 @@ ficar igual à produção). Para atualizar as cotações do banco local, rode `p
 
 O gatilho `quotes-hourly` roda a função de hora em hora. Em 2026-12-21 o agendamento passou alguns dias pelo GitHub
 Actions e voltou ao Neon por escolha do usuário; o workflow saiu do repositório. A conexão com o banco
-(`PROD_DATABASE_URL`) fica gravada na função no deploy: trocar a conexão do banco pede um `neon deploy` novo.
+(o `DATABASE_URL` do `.env` de produção) fica gravada na função no deploy: trocar a conexão do banco pede um
+`neon deploy` novo.
 
 O banco do app está em `aws-sa-east-1`, região que ainda não tem Neon
 Functions. A função fica num projeto do Neon só para jobs, numa região com
 Functions (`aws-us-east-1`, a mais próxima), e conecta ao banco de São Paulo
-por `PROD_DATABASE_URL`. O plano Free inclui 10 horas ativas, 400 horas em
+pelo `DATABASE_URL` do `.env` de produção, que `neon.ts` entrega à função como `APP_DATABASE_URL` (o Neon já
+injeta um `DATABASE_URL` próprio, do projeto de jobs). O plano Free inclui 10 horas ativas, 400 horas em
 espera e 1 milhão de invocações por mês; o job de hora em hora usa uma fração
 disso.
 
@@ -84,9 +86,9 @@ Para publicar de novo (código novo do job ou chave nova):
 
 1. a CLI do Neon com login: `npx neon auth` abre o navegador;
 2. no `.env` da raiz (os valores de produção, fora do Git):
-   - `PROD_DATABASE_URL`: a conexão **pooled** do banco de produção
+   - `DATABASE_URL`: a conexão **pooled** do banco de produção
      (`neon connection-string main --project-id <id-do-projeto-neon>
-     --database-name my_portifolio --pooled`), trocando `sslmode=require` por
+     --database-name prumo --role-name prumo_owner --pooled`), trocando `sslmode=require` por
      `sslmode=verify-full`, como na Vercel: com `require`, o `pg` avisa no log
      que o modo muda na próxima versão;
    - `COINGECKO_API_KEY`, `FINNHUB_API_KEY`, `ALPHA_VANTAGE_API_KEY` e, se
