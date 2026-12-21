@@ -6,6 +6,7 @@ import { UniqueEntityId } from "@/core/entities/unique-entity-id";
 import { WatchedList } from "@/core/entities/watched-list";
 import type { DomainEvent } from "@/core/events/domain-event";
 import { DomainEvents } from "@/core/events/domain-events";
+import { runWithDomainEvents } from "@/core/events/run-with-domain-events";
 
 // Spec 142, F7: as peças do núcleo vindas do repositório de referência.
 
@@ -73,9 +74,14 @@ test("eventos: só são publicados quando a gravação manda, e uma vez", async 
   const thing = Thing.create("a", new UniqueEntityId("t-1"));
   thing.happen();
   assert.equal(thing.domainEvents.length, 1);
+  // Sem gravação, nada é publicado.
+  await DomainEvents.dispatchEventsForAggregate(thing.id);
   assert.deepEqual(seen, []);
 
-  await DomainEvents.dispatchEventsForAggregate(thing.id);
+  await runWithDomainEvents(async (track) => {
+    track(thing);
+    assert.deepEqual(seen, [], "dentro da transação ainda não publica");
+  });
   await DomainEvents.dispatchEventsForAggregate(thing.id);
   assert.deepEqual(seen, ["t-1"]);
   assert.equal(thing.domainEvents.length, 0);
@@ -92,16 +98,22 @@ test("eventos: descartados quando a transação volta atrás; um inscrito com er
 
   const discarded = Thing.create("a");
   discarded.happen();
-  DomainEvents.discardEventsForAggregate(discarded.id);
+  await assert.rejects(
+    runWithDomainEvents(async (track) => {
+      track(discarded);
+      throw new Error("rollback");
+    }),
+  );
   await DomainEvents.dispatchEventsForAggregate(discarded.id);
   assert.deepEqual(seen, []);
+  assert.equal(discarded.domainEvents.length, 0);
 
   const kept = Thing.create("b");
   kept.happen();
   const originalError = console.error;
   console.error = () => {};
   try {
-    await DomainEvents.dispatchEventsForAggregate(kept.id);
+    await runWithDomainEvents(async (track) => track(kept));
   } finally {
     console.error = originalError;
   }

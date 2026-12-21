@@ -3,7 +3,6 @@ import type { Either } from "@/core/either";
 import type { UnitOfWork } from "@/core/unit-of-work";
 import type { MonthEditRepositories } from "@/modules/portfolio/application/ports/month-editing";
 import { expected } from "@/modules/portfolio/application/use-cases/month-editing/month-editor";
-import { autoIncomeParts } from "@/modules/portfolio/domain/fixed-income-policy";
 import { MonthEditError } from "@/modules/portfolio/domain/month-edit-rules";
 import { addMonths, currentReferenceMonth, toDateKey } from "@/modules/quotes/domain/calendar";
 
@@ -21,7 +20,7 @@ export class CloneLatestMonthUseCase {
 
   execute(): Promise<Either<MonthEditError, CloneResult>> {
     return expected(() =>
-      this.unitOfWork.run(async ({ months, positions, quotes, income, undo }) => {
+      this.unitOfWork.run(async ({ months, portfolioMonths, quotes, income, undo }) => {
         // Uma clonagem, virada ou restauração de cada vez (spec 117), antes das travas dos meses.
         await months.lockRollover();
         const head = await months.findLatest();
@@ -33,9 +32,13 @@ export class CloneLatestMonthUseCase {
         }
 
         const latest = await months.findLatest();
-        const source = latest ? await positions.clonable(latest.id) : [];
+        const source = latest ? await portfolioMonths.findById(latest.id) : null;
 
-        if (!latest || source.length === 0) {
+        if (source) {
+          await portfolioMonths.loadPositions(source);
+        }
+
+        if (!latest || !source || !source.positions.getItems().some((position) => position.carriesOver)) {
           throw new MonthEditError("Não existe competência com posições para clonar.");
         }
 
@@ -50,23 +53,12 @@ export class CloneLatestMonthUseCase {
           throw new MonthEditError("A competência mais recente já é a do mês corrente.");
         }
 
-        const monthId = await months.create(target);
-
-        for (const position of source) {
-          const { allocations, asset, ...fields } = position;
-          // O mês novo herda uma vez o fechamento do anterior como base, sem as movimentações dele (spec 056); com o
-          // rendimento automático ligado, o cálculo recomeça no dia 1 (specs 060 e 079).
-          const created = await positions.create({
-            ...fields,
-            monthId,
-            openingQuantity: fields.quantity,
-            calculationStartDate: autoIncomeParts(asset, allocations) ? target : null,
-          });
-
-          if (allocations.length > 0) {
-            await positions.setAllocations(created, allocations);
-          }
-        }
+        // O mês novo herda uma vez o fechamento do anterior como base, sem as movimentações dele (spec 056); com o
+        // rendimento automático ligado, o cálculo recomeça no dia 1 (specs 060 e 079). A cópia é a do agregado, a mesma
+        // da virada; aqui as cotações só repetem, sem reprecificar.
+        const month = source.openNext(target, { autoCreatedAt: null });
+        await portfolioMonths.create(month);
+        const monthId = month.id.toString();
 
         await quotes.carry(latest.referenceDate, target);
 

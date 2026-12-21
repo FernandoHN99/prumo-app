@@ -14,6 +14,7 @@ import { UndoChangeUseCase } from "@/modules/portfolio/application/use-cases/mon
 import { UpdateMonthQuotesUseCase } from "@/modules/portfolio/application/use-cases/month-editing/update-month-quotes";
 import { PrismaMonthEditUnitOfWork } from "@/modules/portfolio/infrastructure/prisma/prisma-month-editing";
 import { readVerifiedTicker } from "@/modules/quotes/application/check-ticker";
+import { registerNotificationSubscribers } from "@/modules/notifications/composition/notifications";
 
 // Raiz de composição da edição da carteira (spec 142, F4): liga os casos de uso ao Prisma preso ao usuário informado.
 // `undo` liga o desfazer de dez minutos: a tela usa; o MCP não (spec 117).
@@ -21,6 +22,7 @@ import { readVerifiedTicker } from "@/modules/quotes/application/check-ticker";
 export type MonthEditingDependencies = { prisma: PrismaClient; userId: string; undo: boolean; clock?: Clock };
 
 function unitOfWork({ prisma, userId }: MonthEditingDependencies) {
+  registerNotificationSubscribers();
   return new PrismaMonthEditUnitOfWork(scopedPrisma(prisma, userId));
 }
 

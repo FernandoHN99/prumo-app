@@ -2,8 +2,8 @@ import type { AggregateRoot } from "@/core/entities/aggregate-root";
 import type { UniqueEntityId } from "@/core/entities/unique-entity-id";
 import type { DomainEvent } from "@/core/events/domain-event";
 
-// Publicação dos eventos de domínio (spec 142, F7). O agregado marca-se ao registrar um evento; a unidade de trabalho
-// publica os eventos dos agregados que gravou depois do commit, ou os descarta se a transação voltou atrás. Quem reage
+// Publicação dos eventos de domínio (spec 142, F7). O repositório marca o agregado que gravou; a unidade de trabalho
+// publica os eventos dele depois do commit, ou os descarta se a transação voltou atrás (`runWithDomainEvents`). Quem reage
 // se inscreve pela classe do evento. Um erro num inscrito é registrado e não desfaz a gravação nem impede os
 // demais. A chave é a própria classe do evento (e não o nome dela, que o minificador do build pode trocar).
 
@@ -18,7 +18,7 @@ export const DomainEvents = {
   shouldRun: true,
 
   markAggregateForDispatch(aggregate: AggregateRoot<unknown>) {
-    if (!findMarked(aggregate.id)) {
+    if (aggregate.domainEvents.length > 0 && !findMarked(aggregate.id)) {
       markedAggregates.push(aggregate);
     }
   },

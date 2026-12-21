@@ -1,4 +1,5 @@
 import type { Decimal } from "@/core/decimal";
+import type { PortfolioMonthsRepository } from "@/modules/portfolio/application/ports/month-rollover";
 import type { StoredTransactionKind } from "@/modules/portfolio/domain/position-transactions";
 import type { AssetCurrent, AssetState } from "@/modules/portfolio/domain/asset-attributes";
 import type { UsdValues } from "@/modules/portfolio/application/usd-transactions";
@@ -263,6 +264,8 @@ export interface VerifiedTickers {
 
 export type MonthEditRepositories = {
   months: EditableMonthsRepository;
+  /** O mês como agregado (posições e evento de fechamento), o mesmo repositório da virada (spec 142, F7). */
+  portfolioMonths: PortfolioMonthsRepository;
   undo: MonthUndoRepository;
   positions: EditablePositionsRepository;
   catalog: CatalogRepository;

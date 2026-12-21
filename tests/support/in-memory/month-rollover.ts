@@ -1,3 +1,6 @@
+import { Decimal } from "@/core/decimal";
+import { UniqueEntityId } from "@/core/entities/unique-entity-id";
+import { runWithDomainEvents, type TrackAggregate } from "@/core/events/run-with-domain-events";
 import type { UnitOfWork } from "@/core/unit-of-work";
 import type {
   MonthPositionsRepository,
@@ -6,23 +9,29 @@ import type {
   PortfolioMonthsRepository,
 } from "@/modules/portfolio/application/ports/month-rollover";
 import type { ClosingQuote, DailyQuoteRow } from "@/modules/portfolio/domain/month-closing";
+import { MonthPosition } from "@/modules/portfolio/domain/month-position";
 import { PortfolioMonth, type PortfolioMonthProps } from "@/modules/portfolio/domain/portfolio-month";
 import { toDateKey } from "@/modules/quotes/domain/calendar";
 
 // Repositórios em memória da virada (spec 142): os testes unitários do caso de uso rodam sem banco, como no
 // `node-nest-forum-api`. Guardam o estado em arrays simples, que os testes leem direto.
 
+export type StoredMonth = PortfolioMonthProps & { id: string };
+
 export type MemoryPosition = {
   monthId: string;
+  /** Rendimento automático ligado no ativo (sem cotação): a posição recomeça o cálculo no dia 1. */
+  autoIncome?: boolean;
   symbol: string | null;
   quantity: number;
   unitPrice: number | null;
   total: number;
   exchangeRate: number | null;
+  calculationStartDate?: Date | null;
 };
 
 export class InMemoryMonthRolloverStore {
-  months: PortfolioMonthProps[] = [];
+  months: StoredMonth[] = [];
   positions: MemoryPosition[] = [];
   daily: DailyQuoteRow[] = [];
   /** Cotações digitadas à mão, por mês (AAAA-MM-DD do dia 1). */
@@ -38,9 +47,10 @@ export class InMemoryMonthRolloverStore {
     return `month-${this.sequence}`;
   }
 
-  addMonth(referenceDate: string, overrides: Partial<PortfolioMonthProps> = {}) {
-    const props: PortfolioMonthProps = {
+  addMonth(referenceDate: string, overrides: Partial<StoredMonth> = {}) {
+    const props: StoredMonth = {
       id: this.nextId(),
+      ownerId: "user-1",
       referenceDate: new Date(`${referenceDate}T00:00:00.000Z`),
       status: "DRAFT",
       closedAt: null,
@@ -62,8 +72,13 @@ export class InMemoryMonthRolloverStore {
   }
 }
 
+const restore = ({ id, ...props }: StoredMonth) => PortfolioMonth.restore(props, new UniqueEntityId(id));
+
 class InMemoryPortfolioMonthsRepository implements PortfolioMonthsRepository {
-  constructor(private readonly store: InMemoryMonthRolloverStore) {}
+  constructor(
+    private readonly store: InMemoryMonthRolloverStore,
+    private readonly track: TrackAggregate,
+  ) {}
 
   async lockRollover() {}
 
@@ -71,56 +86,93 @@ class InMemoryPortfolioMonthsRepository implements PortfolioMonthsRepository {
 
   async findLatest() {
     const latest = [...this.store.months].sort((left, right) => right.referenceDate.getTime() - left.referenceDate.getTime())[0];
-    return latest ? PortfolioMonth.restore(latest) : null;
+    return latest ? restore(latest) : null;
   }
 
   async findPendingAutoClose(currentMonth: Date) {
     return this.store.months
       .filter((month) => month.status === "DRAFT" && month.closedAt === null && month.referenceDate < currentMonth)
-      .map((month) => PortfolioMonth.restore(month));
+      .map(restore);
   }
 
   async findUnacknowledgedCreations() {
     return this.store.months
       .filter((month) => month.autoCreatedAt !== null && month.creationNoticeSeenAt === null)
       .sort((left, right) => left.referenceDate.getTime() - right.referenceDate.getTime())
-      .map((month) => PortfolioMonth.restore(month));
+      .map(restore);
   }
 
   async findById(id: string) {
     const month = this.store.months.find((entry) => entry.id === id);
-    return month ? PortfolioMonth.restore(month) : null;
+    return month ? restore(month) : null;
+  }
+
+  async loadPositions(month: PortfolioMonth) {
+    const decimal = (value: number | null) => (value === null ? null : new Decimal(value));
+    month.loadPositions(
+      this.store.positions
+        .filter((position) => position.monthId === month.id.toString())
+        .map((position, index) =>
+          MonthPosition.create({
+            accountId: `account-${index}`,
+            assetId: `asset-${index}`,
+            quantity: new Decimal(position.quantity),
+            openingQuantity: new Decimal(position.quantity),
+            calculationStartDate: null,
+            unitPriceBrl: decimal(position.unitPrice),
+            exchangeRateBrl: decimal(position.exchangeRate),
+            totalBrl: new Decimal(position.total),
+            strategy: null,
+            allocations: [],
+            asset: { quoteSymbol: position.symbol, autoIncome: position.autoIncome ?? false },
+          }),
+        ),
+    );
+  }
+
+  async create(month: PortfolioMonth) {
+    this.store.months.push({
+      id: month.id.toString(),
+      ownerId: month.ownerId,
+      referenceDate: month.referenceDate,
+      status: month.status,
+      closedAt: month.closedAt,
+      autoCreatedAt: month.autoCreatedAt,
+      creationNoticeSeenAt: month.creationNoticeSeenAt,
+    });
+    this.writePositions(month);
+    this.track(month);
   }
 
   async save(month: PortfolioMonth) {
-    const stored = this.store.months.find((entry) => entry.id === month.id);
+    const stored = this.store.months.find((entry) => entry.id === month.id.toString());
 
     if (stored) {
       stored.status = month.status;
       stored.closedAt = month.closedAt;
       stored.creationNoticeSeenAt = month.creationNoticeSeenAt;
     }
+
+    this.writePositions(month);
+    this.track(month);
+  }
+
+  private writePositions(month: PortfolioMonth) {
+    for (const position of month.positions.getNewItems()) {
+      this.store.positions.push({
+        monthId: month.id.toString(),
+        symbol: position.quoteSymbol,
+        quantity: position.quantity.toNumber(),
+        unitPrice: position.unitPriceBrl?.toNumber() ?? null,
+        total: position.totalBrl.toNumber(),
+        exchangeRate: position.exchangeRateBrl?.toNumber() ?? null,
+        calculationStartDate: position.calculationStartDate,
+      });
+    }
   }
 
   async createFirst(month: Date) {
-    return PortfolioMonth.restore(this.store.addMonth(toDateKey(month)));
-  }
-
-  async createFrom(source: PortfolioMonth, month: Date, { automatic, at }: { today: Date; automatic: boolean; at: Date }) {
-    const created = this.store.addMonth(toDateKey(month), { autoCreatedAt: automatic ? at : null });
-    const copied = this.store.positions.filter((position) => position.monthId === source.id && position.quantity > 0);
-    this.store.positions.push(...copied.map((position) => ({ ...position, monthId: created.id })));
-
-    return {
-      month: PortfolioMonth.restore(created),
-      view: {
-        month: toDateKey(month).slice(0, 7),
-        sourceMonth: toDateKey(source.referenceDate).slice(0, 7),
-        positions: copied.length,
-        quotesFromHistory: [],
-        carriedQuotes: [],
-      },
-    };
+    return restore(this.store.addMonth(toDateKey(month)));
   }
 }
 
@@ -128,7 +180,7 @@ class InMemoryMonthPositionsRepository implements MonthPositionsRepository {
   constructor(private readonly store: InMemoryMonthRolloverStore) {}
 
   async quotedSymbols(month: PortfolioMonth) {
-    const positions = this.store.positions.filter((position) => position.monthId === month.id);
+    const positions = this.store.positions.filter((position) => position.monthId === month.id.toString());
     const symbols = new Set(positions.map((position) => position.symbol).filter((symbol): symbol is string => symbol !== null));
 
     if (positions.some((position) => position.exchangeRate !== null)) {
@@ -146,7 +198,7 @@ class InMemoryMonthPositionsRepository implements MonthPositionsRepository {
     for (const quote of quotes) {
       const price = Number(quote.valueBrl);
 
-      for (const position of this.store.positions.filter((entry) => entry.monthId === month.id)) {
+      for (const position of this.store.positions.filter((entry) => entry.monthId === month.id.toString())) {
         if (position.symbol === quote.symbol) {
           position.unitPrice = price;
           position.total = Math.round(position.quantity * price * 100) / 100;
@@ -179,17 +231,24 @@ class InMemoryMonthQuotesRepository implements MonthQuotesRepository {
       this.store.monthQuotes.push({ month: reference, symbol: quote.symbol, quoteDate: toDateKey(quote.quoteDate), valueBrl: quote.valueBrl });
     }
   }
+
+  /** Sem histórico diário no mês novo: todas as cotações repetem (o preço copiado fica). */
+  async carryInto() {
+    return new Map();
+  }
 }
 
 export class InMemoryMonthRolloverUnitOfWork implements UnitOfWork<MonthRolloverRepositories> {
   constructor(readonly store = new InMemoryMonthRolloverStore()) {}
 
   run<T>(work: (repositories: MonthRolloverRepositories) => Promise<T>) {
-    return work({
-      months: new InMemoryPortfolioMonthsRepository(this.store),
-      positions: new InMemoryMonthPositionsRepository(this.store),
-      quotes: new InMemoryMonthQuotesRepository(this.store),
-    });
+    return runWithDomainEvents((track) =>
+      work({
+        months: new InMemoryPortfolioMonthsRepository(this.store, track),
+        positions: new InMemoryMonthPositionsRepository(this.store),
+        quotes: new InMemoryMonthQuotesRepository(this.store),
+      }),
+    );
   }
 }
 
