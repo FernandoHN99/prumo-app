@@ -1,8 +1,6 @@
 "use client";
 
 import {
-  ArrowDownIcon,
-  ArrowUpIcon,
   CaretRightIcon,
   CopyIcon,
   CurrencyCircleDollarIcon,
@@ -34,6 +32,7 @@ import {
 import { field } from "@/components/ui/field";
 import { Badge } from "@/components/product/badge";
 import { segmentedItem, segmentedRoot } from "@/components/product/segmented";
+import { FooterValue, SortButton, tableHeadRow } from "@/components/product/table-parts";
 import { cn } from "@/lib/utils";
 import type { EditingCatalog } from "@/modules/portfolio/application/get-editing-catalog";
 import type { MonthPosition, MonthPositions } from "@/modules/portfolio/application/get-month-positions";
@@ -483,7 +482,7 @@ export function PositionsWorkspace({
               {table.getHeaderGroups().map((headerGroup) => (
                 <tr
                   key={headerGroup.id}
-                  className="border-b border-border/60 text-[length:var(--fs-9)] font-semibold tracking-[0.13em] text-muted-foreground uppercase"
+                  className={tableHeadRow()}
                 >
                   <th className="w-9 py-3 pr-0 pl-3 sm:pl-4">
                     <span className="sr-only">Expandir</span>
@@ -498,27 +497,14 @@ export function PositionsWorkspace({
                         aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : "none"}
                         className={cn("px-4 py-3", meta.hide)}
                       >
-                        <button
-                          type="button"
-                          onClick={header.column.getToggleSortingHandler()}
-                          className={cn(
-                            "inline-flex items-center gap-1 uppercase outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
-                            meta.align === "right" && "w-full justify-end",
-                            sorted && "text-foreground",
-                          )}
-                        >
+                        <SortButton sorted={sorted} align={meta.align} onClick={header.column.getToggleSortingHandler()}>
                           {meta.calculated ? (
                             <span title="Calculado" className="font-mono normal-case text-muted-foreground/60">
                               ƒ
                             </span>
                           ) : null}
                           <table.FlexRender header={header} />
-                          {sorted === "asc" ? (
-                            <ArrowUpIcon aria-hidden="true" size={10} weight="bold" />
-                          ) : sorted === "desc" ? (
-                            <ArrowDownIcon aria-hidden="true" size={10} weight="bold" />
-                          ) : null}
-                        </button>
+                        </SortButton>
                       </th>
                     );
                   })}
@@ -886,15 +872,6 @@ function Cell({ id, children }: { id: string; children: ReactNode }) {
     >
       {children}
     </td>
-  );
-}
-
-function FooterValue({ label, value, emphasis = false }: { label: string; value: string; emphasis?: boolean }) {
-  return (
-    <span className="inline-flex items-baseline gap-2">
-      <span className="text-[length:var(--fs-10)] tracking-[0.08em] text-muted-foreground uppercase">{label}</span>
-      <span className={cn("font-mono text-sm", emphasis ? "text-primary" : "text-foreground")}>{value}</span>
-    </span>
   );
 }
 

@@ -3,7 +3,7 @@ import { readUserAccess } from "@/modules/access/application/module-access";
 import { getDietOverview } from "@/modules/diet/application/get-diet-view";
 import { businessTimeOf } from "@/modules/health/domain/time";
 import { getTrainingContext } from "@/modules/training/application/training-db";
-import { categoryOf, type DateOnly, type TrainingActivityRecord, type TrainingDayRecord } from "@/modules/training/domain/training";
+import { categoryOf, markImplausible, type DateOnly, type TrainingActivityRecord, type TrainingDayRecord } from "@/modules/training/domain/training";
 
 // Leitura de Treinos (spec 144), usada pelas telas e pelo MCP. Com a Dieta ligada, junta os planos vigentes em cada
 // data, para comparar o gasto com as calorias planejadas.
@@ -36,14 +36,14 @@ export async function getTrainingView({ now = new Date() }: { now?: Date } = {})
   return {
     today: businessToday(now),
     syncedOn: synced ? businessToday(synced) : null,
-    days: days.map((day) => ({
+    days: markImplausible(days.map((day) => ({
       date: dateOnly(day.date),
       totalKcal: day.totalKcal,
       activeKcal: day.activeKcal,
       restingKcal: day.restingKcal,
       steps: day.steps,
       complete: dateOnly(day.date) < businessToday(day.syncedAt),
-    })),
+    }))),
     activities: activities.map((activity) => ({
       id: activity.id,
       typeKey: activity.typeKey,

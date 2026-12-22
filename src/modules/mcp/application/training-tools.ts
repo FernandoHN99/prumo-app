@@ -21,7 +21,7 @@ const trainingSummary: ToolDefinition = {
   name: "resumo_treinos",
   title: "Treinos: gasto de calorias e treinos",
   description:
-    "O mesmo cálculo da tela Treinos: médias do período e, por semana (segunda a domingo), o gasto médio por dia e os treinos por categoria. O gasto do dia vem da Garmin e JÁ INCLUI os treinos: nunca some os dois. Médias de gasto usam só dias completos (hoje fica de fora). Com a Dieta ligada, 'dieta_kcal_por_dia' é a caloria PLANEJADA do plano vigente nos mesmos dias, não o que foi comido; o saldo é estimativa. Cada treino está em training_activities (consultar_tabela). Exige a área Treinos.",
+    "O mesmo cálculo da tela Treinos: médias do período e, por semana (segunda a domingo), o gasto médio por dia e os treinos por categoria. O gasto do dia vem da Garmin e JÁ INCLUI os treinos: nunca some os dois. Médias de gasto usam só dias completos (hoje fica de fora) e ignoram os dias com repouso implausível, erro do relógio, contados em 'dias_ignorados'. Com a Dieta ligada, 'dieta_kcal_por_dia' é a caloria PLANEJADA do plano vigente nos mesmos dias, não o que foi comido; o saldo é estimativa. Cada treino está em training_activities (consultar_tabela). Exige a área Treinos.",
   schema: input,
   async run(args: z.infer<typeof input>, context) {
     return runAsUser(context.userId, async () => {
@@ -48,6 +48,7 @@ const trainingSummary: ToolDefinition = {
             gasto_ativo_kcal_por_dia: whole(summary.activeKcalPerDay),
             passos_por_dia: whole(summary.stepsPerDay),
             dias_completos: summary.completeDays,
+            dias_ignorados: summary.ignoredDays,
             treinos_por_semana: Number((summary.sessions / summary.weeks).toFixed(1)),
           },
           semanas: weeklySeries(view.days, activities, range, planned).map((week) => ({

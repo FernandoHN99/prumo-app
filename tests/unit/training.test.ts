@@ -4,13 +4,13 @@ import test from "node:test";
 import { fixedClock } from "@/core/clock";
 import type { SourceActivity } from "@/modules/training/application/ports/training";
 import { SyncTrainingUseCase } from "@/modules/training/application/use-cases/sync-training";
-import { categoryOf, coveredRange, plannedKcalOn, summarize, weeklySeries, weekStart, type TrainingActivityRecord, type TrainingDayRecord } from "@/modules/training/domain/training";
+import { categoryOf, coveredRange, markImplausible, plannedKcalOn, summarize, weeklySeries, weekStart, type TrainingActivityRecord, type TrainingDayRecord } from "@/modules/training/domain/training";
 import { GarminTrainingSource } from "@/modules/training/infrastructure/garmin/garmin-training-source";
 import { childEnvironment } from "@/modules/training/infrastructure/garmin/mcp-stdio-client";
 
 import { InMemoryTrainingRepository, InMemoryTrainingSource } from "../support/in-memory/training";
 
-const day = (date: string, totalKcal: number, complete = true): TrainingDayRecord => ({ date, totalKcal, activeKcal: 500, restingKcal: totalKcal - 500, steps: 1000, complete });
+const day = (date: string, totalKcal: number, complete = true): TrainingDayRecord => ({ date, totalKcal, activeKcal: 500, restingKcal: totalKcal - 500, steps: 1000, complete, implausible: false });
 
 const activity = (date: string, category: TrainingActivityRecord["category"], kcal: number): TrainingActivityRecord => ({
   id: `${date}-${category}`,
@@ -59,6 +59,22 @@ test("o gasto médio ignora o dia incompleto e não soma os treinos ao dia", () 
   assert.equal(summary.completeDays, 2);
   assert.equal(summary.kcal, 400);
   assert.equal(summary.weeks, 1);
+});
+
+test("o dia com repouso muito fora do normal sai das médias de gasto, e os treinos dele ficam", () => {
+  const raw = (date: string, restingKcal: number, complete = true) => ({ date, totalKcal: restingKcal + 500, activeKcal: 500, restingKcal, steps: null, complete });
+  const days = markImplausible([raw("2026-12-14", 12000), raw("2026-12-15", 2000), raw("2026-12-16", 2100), raw("2026-12-17", 1900), raw("2026-12-18", 900), raw("2026-12-19", 700, false)]);
+  const range = { from: "2026-12-14", to: "2026-12-20" };
+
+  assert.deepEqual(days.filter((entry) => entry.implausible).map((entry) => entry.date), ["2026-12-14", "2026-12-18"]);
+
+  const summary = summarize(days, [activity("2026-12-14", "CARDIO", 400)], range);
+  assert.equal(summary.totalKcalPerDay, 2500);
+  assert.equal(summary.completeDays, 3);
+  assert.equal(summary.ignoredDays, 2);
+  assert.equal(summary.kcal, 400);
+  assert.equal(weeklySeries(days, [], range)[0].totalKcalPerDay, 2500);
+  assert.deepEqual(markImplausible([]), []);
 });
 
 test("o saldo com a dieta compara os mesmos dias: os que têm gasto completo e plano", () => {

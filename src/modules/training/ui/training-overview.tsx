@@ -5,10 +5,12 @@ import dynamic from "next/dynamic";
 import { useState } from "react";
 
 import { ChartFallback } from "@/components/product/chart-fallback";
+import { InfoHint } from "@/components/product/info-hint";
 import { KpiCard } from "@/components/product/kpi-card";
+import { Segmented } from "@/components/product/segmented";
 import type { TrainingView } from "@/modules/training/application/get-training-view";
-import { plannedKcalOn, summarize, weeklySeries } from "@/modules/training/domain/training";
-import { MetricPicker, type WeekMetric } from "@/modules/training/ui/training-charts";
+import { CATEGORIES, plannedKcalOn, summarize, weeklySeries } from "@/modules/training/domain/training";
+import { WEEK_METRICS, type WeekMetric } from "@/modules/training/ui/training-charts";
 import { TrainingFilters, useTrainingFilters } from "@/modules/training/ui/training-filters";
 import { formatDuration, formatInteger, formatKcal, formatOneDecimal, formatSignedKcal } from "@/modules/training/ui/training-format";
 
@@ -23,7 +25,7 @@ export function TrainingOverview({ view }: { view: TrainingView }) {
   const [metric, setMetric] = useState<WeekMetric>("kcal");
   const summary = summarize(view.days, filters.activities, filters.range);
   const weeks = weeklySeries(view.days, filters.activities, filters.range, view.diets ? plannedKcalOn(view.diets) : undefined);
-  const categories = filters.present.filter((category) => filters.categories.length === 0 || filters.categories.includes(category));
+  const categories = CATEGORIES.filter((category) => filters.activities.some((activity) => activity.category === category));
 
   const compared = weeks.filter((week) => week.plannedKcalPerDay !== null);
   const comparedDays = compared.reduce((total, week) => total + week.plannedDays, 0);
@@ -82,14 +84,25 @@ export function TrainingOverview({ view }: { view: TrainingView }) {
       </section>
 
       <section aria-label="Gasto por dia" className="premium-panel mt-6 rounded-[24px] p-5 sm:p-7">
-        <h2 className="mb-4 text-base font-semibold tracking-[-0.025em]">Gasto médio por dia, por semana</h2>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3">
+          <h2 className="text-base font-semibold tracking-[-0.025em]">Gasto médio por dia, por semana</h2>
+          {summary.ignoredDays ? (
+            <div className="flex items-center text-[length:var(--fs-11)] text-muted-foreground" data-testid="training-ignored-days">
+              {summary.ignoredDays === 1 ? "1 dia fora das médias" : `${summary.ignoredDays} dias fora das médias`}
+              <InfoHint label="Por que há dias fora das médias" hover>
+                Nesses dias a Garmin informou um gasto de repouso de mais que o dobro, ou menos que a metade, do seu normal. Parece erro do relógio, então eles não
+                entram nas médias de gasto nem na comparação com a dieta. Os treinos desses dias continuam contando.
+              </InfoHint>
+            </div>
+          ) : null}
+        </div>
         <ExpenditureChart weeks={weeks} showPlanned={view.diets !== null} />
       </section>
 
       <section aria-label="Treinos por semana" className="premium-panel mt-6 rounded-[24px] p-5 sm:p-7">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-base font-semibold tracking-[-0.025em]">Treinos por semana</h2>
-          <MetricPicker value={metric} onChange={setMetric} />
+          <Segmented label="Medida" options={WEEK_METRICS} value={metric} onChange={setMetric} dense />
         </div>
         <WeeklyTrainingChart weeks={weeks} categories={categories} metric={metric} />
       </section>

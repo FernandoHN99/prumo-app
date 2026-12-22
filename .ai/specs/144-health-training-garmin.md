@@ -73,9 +73,20 @@ celular, revisão independente.
 - `pnpm check`, unitários e integração (`training`, `mcp`, `mcp-planning`, `live-marks`, `area-toggle`, `area-access`,
   `health-backup`) passaram; sincronização real no ambiente local, rodada duas vezes sem duplicar.
 - Telas conferidas em 1440 px e no celular, sem rolagem lateral nem erro no console; backup exportado e conferido pela rota.
-- O agendamento não foi instalado (só o `status`).
+- O agendamento foi instalado em 2026-12-21; a primeira execução terminou sem erro.
 - Revisão independente (subagente, somente leitura): cinco achados, todos corrigidos: pausa maior que 14 dias deixava
   buraco; o processo da Garmin herdava os segredos do app (agora ambiente mínimo e versão fixa); o saldo com a dieta
   pesava dias sem plano; resposta vazia da Garmin apagava treinos; médias dividiam por dias nunca lidos (o período agora
   termina na última sincronização, na tela e no MCP).
-- Aberto: dias em que a Garmin informa um gasto de repouso muito acima do normal inflam as médias; a regra aguarda o usuário.
+- Decidido pelo usuário (2026-12-21): dias em que a Garmin informa um repouso muito fora do normal saem das médias. Regra: mais que o dobro, ou menos
+  que a metade, da mediana do repouso dos dias completos. O registro fica como veio, os treinos do dia contam e a tela diz quantos dias ficaram fora.
+
+## Ajustes depois do teste do usuário (2026-12-21)
+
+- **Barra lateral** (todas as áreas): fixa na janela, com rolagem própria que não passa para a página e posição lembrada entre as telas. A causa de ela
+  sair do lugar em Treinos era a tabela oculta dos gráficos, que esticava a página; um teste de unidade impede a volta.
+- **Configuração**: engrenagem no rodapé da barra e da gaveta, entre a conta e o Sair.
+- **Filtros**: o período é a peça da Dieta (`PeriodFilter`, extraída para as duas); Categoria e Treino usam as listas e a folha de Posições. Ficam no endereço.
+- **Tabela e gráficos**: ordem e totais nas peças extraídas de Posições (`table-parts.tsx`); a dieta planejada passou de laranja a azul, porque laranja e
+  menta se confundem no daltonismo.
+- **Agendamento** instalado no Mac do usuário, contra o banco local.

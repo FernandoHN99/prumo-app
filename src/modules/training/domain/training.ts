@@ -44,7 +44,30 @@ export type TrainingDayRecord = {
   steps: number | null;
   /** O dia já tinha acabado quando foi lido; só os completos entram em médias. */
   complete: boolean;
+  /** O repouso informado é muito diferente do normal da pessoa (`markImplausible`); fica fora das médias de gasto. */
+  implausible: boolean;
 };
+
+/** Quantas vezes o repouso pode passar do normal, ou ficar abaixo dele, antes de o dia sair das médias. */
+const RESTING_TOLERANCE = 2;
+
+/**
+ * Marca os dias em que o repouso é mais que o dobro, ou menos que a metade, da mediana dos dias completos. O gasto de
+ * repouso quase não muda de um dia para o outro: uma diferença assim é erro do relógio, não do dia. O registro continua
+ * como a fonte mandou; só as médias o ignoram.
+ */
+export function markImplausible(days: readonly Omit<TrainingDayRecord, "implausible">[]): TrainingDayRecord[] {
+  const resting = days.filter((day) => day.complete && day.restingKcal > 0).map((day) => day.restingKcal).sort((a, b) => a - b);
+  const normal = resting.length ? (resting[Math.floor((resting.length - 1) / 2)] + resting[Math.ceil((resting.length - 1) / 2)]) / 2 : null;
+
+  return days.map((day) => ({
+    ...day,
+    implausible: normal !== null && day.complete && (day.restingKcal > normal * RESTING_TOLERANCE || day.restingKcal < normal / RESTING_TOLERANCE),
+  }));
+}
+
+/** O dia que vale para médias de gasto: completo e com repouso plausível. */
+const countsForAverage = (day: TrainingDayRecord) => day.complete && !day.implausible;
 
 export type TrainingActivityRecord = {
   id: string;
@@ -99,13 +122,15 @@ export type TrainingSummary = ActivityTotals & {
   activeKcalPerDay: number | null;
   stepsPerDay: number | null;
   completeDays: number;
+  /** Dias completos que ficaram fora das médias pelo repouso implausível. */
+  ignoredDays: number;
   trainedDays: number;
   /** Quantas semanas o período cobre (dias ÷ 7, no mínimo uma), para as médias semanais. */
   weeks: number;
 };
 
 export function summarize(days: readonly TrainingDayRecord[], activities: readonly TrainingActivityRecord[], range: DateRange): TrainingSummary {
-  const complete = days.filter((day) => day.complete && inRange(day.date, range));
+  const complete = days.filter((day) => countsForAverage(day) && inRange(day.date, range));
   const chosen = activities.filter((activity) => inRange(activity.date, range));
   const steps = complete.flatMap((day) => (day.steps === null ? [] : [day.steps]));
 
@@ -115,6 +140,7 @@ export function summarize(days: readonly TrainingDayRecord[], activities: readon
     activeKcalPerDay: mean(complete.map((day) => day.activeKcal)),
     stepsPerDay: mean(steps),
     completeDays: complete.length,
+    ignoredDays: days.filter((day) => day.implausible && inRange(day.date, range)).length,
     trainedDays: new Set(chosen.map((activity) => activity.date)).size,
     weeks: Math.max(1, (daysBetween(range.from, range.to) + 1) / 7),
   };
@@ -160,7 +186,7 @@ export function weeklySeries(
   for (let start = weekStart(range.from); start <= range.to; start = addDays(start, 7)) {
     const window: DateRange = { from: start < range.from ? range.from : start, to: addDays(start, 6) > range.to ? range.to : addDays(start, 6) };
     const chosen = activities.filter((activity) => inRange(activity.date, window));
-    const complete = days.filter((day) => day.complete && inRange(day.date, window));
+    const complete = days.filter((day) => countsForAverage(day) && inRange(day.date, window));
     const planned = complete.flatMap((day) => {
       const kcal = plannedKcal(day.date);
       return kcal === null ? [] : [{ planned: kcal, spent: day.totalKcal }];

@@ -3,7 +3,6 @@
 import { Bar, BarChart, CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from "recharts";
 
 import { ChartFrame } from "@/components/product/chart-frame";
-import { segmentedItem, segmentedRoot } from "@/components/product/segmented";
 import { CATEGORY_LABELS, type TrainingCategory, type TrainingWeek } from "@/modules/training/domain/training";
 import { CATEGORY_COLORS, formatDay, formatDuration, formatInteger, formatKcal, formatSignedKcal } from "@/modules/training/ui/training-format";
 
@@ -11,31 +10,20 @@ import { CATEGORY_COLORS, formatDay, formatDuration, formatInteger, formatKcal, 
 
 export type WeekMetric = "kcal" | "seconds" | "sessions";
 
-export const WEEK_METRICS: { key: WeekMetric; label: string }[] = [
-  { key: "kcal", label: "Calorias" },
-  { key: "seconds", label: "Tempo" },
-  { key: "sessions", label: "Treinos" },
+export const WEEK_METRICS: { value: WeekMetric; label: string }[] = [
+  { value: "kcal", label: "Calorias" },
+  { value: "seconds", label: "Tempo" },
+  { value: "sessions", label: "Treinos" },
 ];
 
 const axisTick = { fill: "var(--muted-foreground)", fontSize: 10 };
 const tooltipBox = "min-w-[180px] rounded-xl border border-border bg-card/95 p-3 shadow-lg backdrop-blur";
 const grid = <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 5" strokeOpacity={0.55} />;
 const SPENT_COLOR = "var(--primary)";
-const PLANNED_COLOR = "#e69f00";
+// Azul, e não laranja: laranja e menta se confundem no daltonismo (guia de estilos). A linha também é tracejada.
+const PLANNED_COLOR = "var(--chart-up)";
 
 const formatMetric = (metric: WeekMetric, value: number) => (metric === "kcal" ? formatKcal(value) : metric === "seconds" ? formatDuration(value) : formatInteger(value));
-
-export function MetricPicker({ value, onChange }: { value: WeekMetric; onChange(value: WeekMetric): void }) {
-  return (
-    <div className={segmentedRoot({ dense: true })} role="group" aria-label="Medida">
-      {WEEK_METRICS.map((metric) => (
-        <button key={metric.key} type="button" aria-pressed={value === metric.key} onClick={() => onChange(metric.key)} className={segmentedItem({ dense: true, active: value === metric.key })}>
-          {metric.label}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 function Legend({ items }: { items: { label: string; color: string }[] }) {
   return (
@@ -103,32 +91,42 @@ export function WeeklyTrainingChart({ weeks, categories, metric }: { weeks: Trai
               );
             }}
           />
-          {categories.map((category) => (
-            <Bar key={category} dataKey={category} stackId="week" fill={CATEGORY_COLORS[category]} maxBarSize={34} isAnimationActive={false} />
+          {categories.map((category, index) => (
+            <Bar
+              key={category}
+              dataKey={category}
+              stackId="week"
+              fill={CATEGORY_COLORS[category]}
+              maxBarSize={34}
+              radius={index === categories.length - 1 ? [4, 4, 0, 0] : undefined}
+              isAnimationActive={false}
+            />
           ))}
         </BarChart>
       </ChartFrame>
-      <table className="sr-only">
-        <caption>Treinos por semana</caption>
-        <thead>
-          <tr>
-            <th>Semana de</th>
-            {categories.map((category) => (
-              <th key={category}>{CATEGORY_LABELS[category]}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {weeks.map((week) => (
-            <tr key={week.start}>
-              <td>{formatDay(week.start)}</td>
+      <div className="sr-only">
+        <table>
+          <caption>Treinos por semana</caption>
+          <thead>
+            <tr>
+              <th>Semana de</th>
               {categories.map((category) => (
-                <td key={category}>{formatMetric(metric, week.byCategory[category][metric])}</td>
+                <th key={category}>{CATEGORY_LABELS[category]}</th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {weeks.map((week) => (
+              <tr key={week.start}>
+                <td>{formatDay(week.start)}</td>
+                {categories.map((category) => (
+                  <td key={category}>{formatMetric(metric, week.byCategory[category][metric])}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -139,9 +137,19 @@ function hourTicks(weeks: TrainingWeek[]) {
   return Array.from({ length: Math.ceil(hours / step) + 1 }, (_, index) => index * step * 3600);
 }
 
+/** De 500 em 500 kcal (ou múltiplos, quando a faixa é larga), com uma folga nas pontas. */
+function kcalTicks(values: number[]) {
+  if (values.length === 0) return [0, 500];
+  const low = Math.max(0, Math.floor((Math.min(...values) - 200) / 500));
+  const high = Math.ceil((Math.max(...values) + 200) / 500);
+  const step = Math.max(1, Math.ceil((high - low) / 6));
+  return Array.from({ length: Math.ceil((high - low) / step) + 1 }, (_, index) => (low + index * step) * 500);
+}
+
 /** O gasto médio por dia de cada semana e, com a Dieta, as calorias planejadas nos mesmos dias. */
 export function ExpenditureChart({ weeks, showPlanned }: { weeks: TrainingWeek[]; showPlanned: boolean }) {
   const planned = showPlanned && weeks.some((week) => week.plannedKcalPerDay !== null);
+  const ticks = kcalTicks(weeks.flatMap((week) => [week.totalKcalPerDay, planned ? week.plannedKcalPerDay : null]).filter((value) => value !== null));
   const series = [{ label: "Gasto (Garmin)", color: SPENT_COLOR }, ...(planned ? [{ label: "Dieta (planejado)", color: PLANNED_COLOR }] : [])];
 
   return (
@@ -150,7 +158,7 @@ export function ExpenditureChart({ weeks, showPlanned }: { weeks: TrainingWeek[]
       <ChartFrame className="h-[260px]">
         <LineChart data={weeks} margin={{ top: 8, right: 8, bottom: 0, left: 4 }}>
           <XAxis axisLine={false} tickLine={false} dataKey="start" tickFormatter={formatDay} tick={axisTick} minTickGap={8} />
-          <YAxis axisLine={false} tickLine={false} width={44} tick={axisTick} tickFormatter={formatInteger} domain={[(min: number) => Math.floor((min - 200) / 500) * 500, (max: number) => Math.ceil((max + 200) / 500) * 500]} />
+          <YAxis axisLine={false} tickLine={false} width={44} tick={axisTick} tickFormatter={formatInteger} ticks={ticks} domain={[ticks[0], ticks[ticks.length - 1]]} />
           {grid}
           <Tooltip
             content={({ active, label }) => {
@@ -173,29 +181,31 @@ export function ExpenditureChart({ weeks, showPlanned }: { weeks: TrainingWeek[]
               );
             }}
           />
-          <Line dataKey="totalKcalPerDay" name="Gasto" stroke={SPENT_COLOR} strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
-          {planned ? <Line dataKey="plannedKcalPerDay" name="Dieta" stroke={PLANNED_COLOR} strokeWidth={2} strokeDasharray="5 4" dot={{ r: 3 }} isAnimationActive={false} /> : null}
+          <Line dataKey="totalKcalPerDay" name="Gasto" stroke={SPENT_COLOR} strokeWidth={2} dot={{ r: 3, fill: SPENT_COLOR }} isAnimationActive={false} />
+          {planned ? <Line dataKey="plannedKcalPerDay" name="Dieta" stroke={PLANNED_COLOR} strokeWidth={2} strokeDasharray="5 4" dot={{ r: 3, fill: PLANNED_COLOR, strokeDasharray: "0" }} isAnimationActive={false} /> : null}
         </LineChart>
       </ChartFrame>
-      <table className="sr-only">
-        <caption>Gasto médio por dia em cada semana</caption>
-        <thead>
-          <tr>
-            <th>Semana de</th>
-            <th>Gasto por dia</th>
-            {planned ? <th>Dieta por dia</th> : null}
-          </tr>
-        </thead>
-        <tbody>
-          {weeks.map((week) => (
-            <tr key={week.start}>
-              <td>{formatDay(week.start)}</td>
-              <td>{week.totalKcalPerDay === null ? "sem dado" : formatKcal(week.totalKcalPerDay)}</td>
-              {planned ? <td>{week.plannedKcalPerDay === null ? "sem plano" : formatKcal(week.plannedKcalPerDay)}</td> : null}
+      <div className="sr-only">
+        <table>
+          <caption>Gasto médio por dia em cada semana</caption>
+          <thead>
+            <tr>
+              <th>Semana de</th>
+              <th>Gasto por dia</th>
+              {planned ? <th>Dieta por dia</th> : null}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {weeks.map((week) => (
+              <tr key={week.start}>
+                <td>{formatDay(week.start)}</td>
+                <td>{week.totalKcalPerDay === null ? "sem dado" : formatKcal(week.totalKcalPerDay)}</td>
+                {planned ? <td>{week.plannedKcalPerDay === null ? "sem plano" : formatKcal(week.plannedKcalPerDay)}</td> : null}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

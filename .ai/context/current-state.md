@@ -465,8 +465,8 @@ B3 sem chave, e o Alpha Vantage, de 25 consultas por dia, fica por último.
 
 [Spec 144](../specs/144-health-training-garmin.md): área Treinos em Saúde (`/treinos` e `/treinos/lista`), alimentada pelo
 `pnpm garmin:sync` a partir do MCP da Garmin no Mac, com backup próprio e a leitura `resumo_treinos` no MCP do Prumo. O agendamento
-(`pnpm garmin:schedule`) ainda não foi instalado. Produção pede migração e publicação aprovadas. Aberto: o que fazer com dias de gasto
-implausível vindos da Garmin.
+(`pnpm garmin:schedule`) está instalado no Mac do usuário desde 2026-12-21, contra o banco local. Dias com repouso implausível ficam fora
+das médias, com aviso na tela. Produção pede migração e publicação aprovadas.
 
 ## Renda (no ar desde 2026-12-08)
 
