@@ -1,4 +1,6 @@
-import type { PrismaClient } from "@/generated/prisma/client";
+import { createHash } from "node:crypto";
+
+import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { competenceDate, type Competence } from "@/lib/competence";
 import { decimalToCents } from "@/lib/money";
 import { SCOPED_USER } from "@/lib/user-db";
@@ -12,6 +14,7 @@ import {
   type StoredWorkMonth,
 } from "@/modules/income/application/overtime-data";
 import { readWorkbookGrids, TimesheetFileError } from "@/modules/income/application/overtime-xlsx";
+import { IncomeEditError } from "@/modules/income/domain/income-edit-rules";
 import type { IsoDate } from "@/modules/income/domain/income";
 import { overtimeHours, ruleFor, totalsFromDays, type Hours, type OvertimeTotals } from "@/modules/income/domain/overtime";
 import { parseTimesheetGrid, sameTimesheet, type ParsedTimesheet } from "@/modules/income/domain/overtime-sheet";
@@ -113,8 +116,11 @@ function daysWithStoredTypes(sheet: ParsedTimesheet, current: StoredWorkMonth | 
   });
 }
 
-async function buildPreview(prisma: PrismaClient, files: TimesheetFile[], today: IsoDate) {
-  const [{ byMonth, skipped, errors }, rules, stored] = await Promise.all([parseFiles(files, today), readOvertimeRules(prisma), readWorkMonths(prisma)]);
+type ParsedFiles = Awaited<ReturnType<typeof parseFiles>>;
+
+async function buildPreview(client: PrismaClient | Prisma.TransactionClient, { byMonth, skipped, errors }: ParsedFiles) {
+  const rules = await readOvertimeRules(client);
+  const stored = await readWorkMonths(client);
   const storedByMonth = new Map(stored.map((month) => [month.month, month]));
   const months = [...byMonth.values()]
     .sort((a, b) => a.sheet.month.localeCompare(b.sheet.month))
@@ -140,22 +146,59 @@ async function buildPreview(prisma: PrismaClient, files: TimesheetFile[], today:
   return { preview: { months, skipped, errors } satisfies ImportPreview, sheets: byMonth, stored: storedByMonth };
 }
 
+/** O que o usuário viu: os arquivos, a prévia e tudo que está gravado nos meses deles (tipos, compensadas e dias). */
+function stampOf(files: readonly TimesheetFile[], { preview, stored }: Awaited<ReturnType<typeof buildPreview>>) {
+  const hash = createHash("sha256");
+  for (const file of files) hash.update(createHash("sha256").update(file.data).digest());
+  const current = preview.months.map(({ month }) => {
+    const row = stored.get(month);
+    return row ? { id: row.id, startsOn: row.startsOn, endsOn: row.endsOn, source: row.source, totals: row.totals, compensated: row.compensated, days: row.days } : null;
+  });
+  return hash.update(JSON.stringify({ preview, current })).digest("hex");
+}
+
 /** Lê os arquivos e mostra o que entraria, sem gravar. */
 export async function previewOvertimeImport(files: TimesheetFile[], today: IsoDate): Promise<ImportPreview> {
-  return (await buildPreview((await getIncomeDb()) as PrismaClient, files, today)).preview;
+  return (await reviewOvertimeImport(files, today)).preview;
+}
+
+/** A prévia, o que está gravado hoje e o carimbo dos dois, para gravar depois só se nada mudou (MCP, spec 148). */
+export async function reviewOvertimeImport(files: TimesheetFile[], today: IsoDate) {
+  const built = await buildPreview(await getIncomeDb(), await parseFiles(files, today));
+  return { preview: built.preview, stored: built.stored, stamp: stampOf(files, built) };
 }
 
 /**
  * Grava os meses escolhidos da prévia (os novos e os que mudaram). Conflitos e
- * meses iguais ao gravado não são tocados. Devolve os meses gravados.
+ * meses iguais ao gravado não são tocados. Devolve os meses gravados. Os meses
+ * ficam travados desde a leitura; com `stamp`, só grava se nada mudou desde a prévia.
  */
-export async function applyOvertimeImport(files: TimesheetFile[], months: Competence[], today: IsoDate): Promise<Competence[]> {
-  const { prisma } = await getIncomeContext();
-  const { preview, sheets, stored } = await buildPreview(prisma as PrismaClient, files, today);
-  const chosen = preview.months.filter((month) => months.includes(month.month) && (month.state === "new" || month.state === "replace"));
+export async function applyOvertimeImport(files: TimesheetFile[], months: Competence[], today: IsoDate, stamp?: string): Promise<Competence[]> {
+  const { prisma, userId } = await getIncomeContext();
+  const parsed = await parseFiles(files, today);
 
-  await (prisma as PrismaClient).$transaction(
+  try {
+    return await writeImport(prisma, userId, files, parsed, months, stamp);
+  } catch (error) {
+    // Outro pedido criou o mesmo mês ao mesmo tempo.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") throw new IncomeEditError(IMPORT_CHANGED);
+    throw error;
+  }
+}
+
+const IMPORT_CHANGED = "O arquivo ou as horas gravadas mudaram desde o resumo. Nada foi gravado: confira de novo antes de importar.";
+
+function writeImport(prisma: PrismaClient, userId: string, files: TimesheetFile[], parsed: ParsedFiles, months: Competence[], stamp?: string) {
+  return prisma.$transaction(
     async (transaction) => {
+      await transaction.$queryRaw`SELECT "id" FROM "overtime_months" WHERE "user_id" = ${userId}::uuid ORDER BY "id" FOR UPDATE`;
+      const built = await buildPreview(transaction, parsed);
+
+      if (stamp !== undefined && stamp !== stampOf(files, built)) throw new IncomeEditError(IMPORT_CHANGED);
+
+      const { preview, sheets, stored } = built;
+      const chosen = preview.months.filter((month) => months.includes(month.month) && (month.state === "new" || month.state === "replace"));
+
       for (const entry of chosen) {
         const sheet = sheets.get(entry.month)!.sheet;
         const current = stored.get(entry.month);
@@ -202,9 +245,9 @@ export async function applyOvertimeImport(files: TimesheetFile[], months: Compet
           }
         }
       }
+
+      return chosen.map((month) => month.month);
     },
     { maxWait: 10_000, timeout: 60_000 },
   );
-
-  return chosen.map((month) => month.month);
 }

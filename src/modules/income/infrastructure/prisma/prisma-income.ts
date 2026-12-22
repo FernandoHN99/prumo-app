@@ -98,11 +98,12 @@ export class PrismaIncomeRepository implements IncomeRepository {
   }
 
   async linkDocuments(monthId: string, ids: readonly string[]) {
-    if (ids.length === 0) return;
-    await this.db.incomeDocument.updateMany({
+    if (ids.length === 0) return 0;
+    const { count } = await this.db.incomeDocument.updateMany({
       where: { id: { in: [...ids] }, OR: [{ incomeMonthId: null }, { incomeMonthId: monthId }] },
       data: { incomeMonthId: monthId },
     });
+    return count;
   }
 
   async removeDocuments(monthId: string, ids: readonly string[]) {

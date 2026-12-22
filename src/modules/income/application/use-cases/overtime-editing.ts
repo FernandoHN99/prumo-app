@@ -115,6 +115,38 @@ export class OvertimeEditing {
     });
   }
 
+  /**
+   * Troca o tipo de dias da folha e refaz as horas do mês por ela, como o formulário faz ao trocar um dia: horas
+   * digitadas à mão por cima da folha dão lugar às da folha. Período, compensadas, nota e pagamentos ficam.
+   */
+  changeDayTypes(monthId: string, changes: EntryInput["dayTypes"]): Promise<Either<IncomeEditError, void>> {
+    return expected(() =>
+      this.deps.unitOfWork.run(async (overtime) => {
+        const month = await overtime.findById(monthId);
+        if (!month) throw new IncomeEditError("Mês não encontrado. Atualize a página e tente de novo.");
+
+        const current = new Map((await overtime.days(monthId)).map((day) => [day.date, day.dayType]));
+        let changed = false;
+
+        for (const { dayId, dayType } of changes) {
+          const date = await overtime.dayDate(dayId, monthId);
+          if (!date) throw new IncomeEditError("Dia não encontrado. Atualize a página e tente de novo.");
+          if (current.get(date) === dayType) continue;
+          await overtime.setDayType(dayId, dayType, dayType !== defaultDayType(date));
+          changed = true;
+        }
+
+        // Sem troca de verdade, as horas digitadas à mão ficam como estão.
+        if (!changed) throw new IncomeEditError("Os dias já têm esse tipo: nada mudou.");
+
+        const sheet = totalsFromDays(await overtime.days(monthId), ruleFor(month.month, await overtime.rules()).dailyHours);
+        const { startsOn, endsOn, compensated, note } = month;
+        month.update({ month: month.month, startsOn, endsOn, totals: sheet, compensated, note }, sheet);
+        await overtime.save(month);
+      }),
+    );
+  }
+
   /** Exclui o mês de trabalho com os dias e os pagamentos dele. Devolve o token do desfazer. */
   deleteMonth(id: string): Promise<Either<IncomeEditError, { month: Competence; undoToken: string }>> {
     return expected(async () => {

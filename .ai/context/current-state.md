@@ -262,6 +262,10 @@ noite: duas áreas novas em Finanças, também só de `voce@exemplo.com`
   arquivo não viaja na chamada; vem do anexo do ChatGPT, de um `PUT /api/mcp/arquivos` com código de 15 minutos ou, sem os dois, da tela;
 - o MCP também calcula a Previdência e a Projeção com o mesmo código das telas, só leitura (`resumo_previdencia` e
   `projecao_patrimonio`, [spec 127](../specs/127-mcp-pension-and-projection.md); no ar desde 2026-12-08);
+- o MCP cobre o que só a tela fazia ou calculava: detalhe da posição, títulos do Tesouro, metas padrão, resumo da Renda e das
+  horas extras, tipo dos dias da folha, guardar e apagar o PDF do holerite, importar a folha `.xlsx` e as duas calculadoras ([spec 148](../specs/148-mcp-full-parity.md),
+  2026-12-22, sem publicação). `tests/unit/mcp-screen-parity.test.ts` exige, para cada ação e rota que grava, a
+  ferramenta ou o motivo de ficar só na tela;
 - o Claude lê os dados do app por um MCP ([spec 109](../specs/109-mcp-read-only.md)) e, com a permissão `escrita`
   dada na tela `/autorizar`, também lança e altera dados em Investimentos, Gastos familiares e Recebimentos com horas
   extras ([spec 111](../specs/111-mcp-write.md), 27 ferramentas, no ar desde 2026-11-11, PR #5; revisão do Codex feita e

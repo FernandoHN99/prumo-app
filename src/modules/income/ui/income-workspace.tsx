@@ -24,6 +24,7 @@ import { ImportBackupLink } from "@/modules/backup/ui/import-backup-link";
 import type { IncomeLedger } from "@/modules/income/application/get-income-ledger";
 import type { OvertimeView } from "@/modules/income/application/get-overtime-view";
 import {
+  columnValue,
   incomeYears,
   savingsRatePercent,
   summarizeYear,
@@ -268,34 +269,6 @@ const GROUPS: { key: string; label: string; tone: Tone; columns: Column[] }[] = 
   { key: "sum", label: "Resumo", tone: "neutral", columns: [{ key: "balance", label: "Balanço", total: true }] },
 ];
 
-/** Valor de uma coluna num mês; nulo é não lançado e aparece como "—". */
-function valueOf(row: Row, key: YearColumnKey): Cents | null {
-  const hasValues = row.totals.hasValues;
-
-  switch (key) {
-    case "gross":
-      return row.payslips.length > 0 ? row.totals.grossCents : null;
-    case "net":
-      return row.payslips.length > 0 ? row.totals.netIncomeCents : null;
-    case "mealVoucher":
-      return row.entries.some((entry) => entry.kind === "MEAL_VOUCHER") ? row.totals.mealVoucherCents : null;
-    case "other":
-      return row.entries.some((entry) => entry.kind !== "MEAL_VOUCHER") ? row.totals.otherIncomeCents : null;
-    case "income":
-      return hasValues ? row.totals.incomeCents : null;
-    case "card":
-      return row.cardSpendCents;
-    case "pix":
-      return row.pixSpendCents;
-    case "mealVoucherSpend":
-      return row.mealVoucherSpendCents;
-    case "spend":
-      return hasValues ? row.totals.spendCents : null;
-    case "balance":
-      return hasValues ? row.totals.balanceCents : null;
-  }
-}
-
 const cellPadding = "px-3 py-3";
 
 /**
@@ -386,7 +359,7 @@ function MonthTable({
               </td>
               {GROUPS.flatMap((group) =>
                 group.columns.map((column, index) => {
-                  const value = valueOf(row, column.key);
+                  const value = columnValue(row, column.key);
                   const border = cn(cellPadding, "border-t border-border/50 group-first:border-t-0", index === 0 && "border-l border-l-border/60");
 
                   if (column.key === "balance") {

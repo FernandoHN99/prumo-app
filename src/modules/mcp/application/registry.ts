@@ -1,7 +1,11 @@
+import { CALCULATOR_TOOLS } from "@/modules/mcp/application/calculator-tools";
 import { DIET_FILE_TOOLS } from "@/modules/mcp/application/diet-file-tools";
 import { DIET_READ_TOOLS, DIET_WRITE_TOOLS } from "@/modules/mcp/application/diet-tools";
 import { HEALTH_READ_TOOLS, HEALTH_WRITE_TOOLS } from "@/modules/mcp/application/health-tools";
+import { INCOME_FILE_TOOLS } from "@/modules/mcp/application/income-file-tools";
+import { INCOME_READ_TOOLS } from "@/modules/mcp/application/income-tools";
 import { PLANNING_READ_TOOLS } from "@/modules/mcp/application/planning-tools";
+import { POSITION_READ_TOOLS } from "@/modules/mcp/application/position-tools";
 import type { ToolDefinition } from "@/modules/mcp/application/tool-kit";
 import { READ_TOOLS } from "@/modules/mcp/application/tools";
 import { TRAINING_READ_TOOLS } from "@/modules/mcp/application/training-tools";
@@ -19,10 +23,14 @@ export const TOOLS: readonly ToolDefinition[] = [
   ...HEALTH_READ_TOOLS,
   ...DIET_READ_TOOLS,
   ...TRAINING_READ_TOOLS,
+  ...POSITION_READ_TOOLS,
+  ...INCOME_READ_TOOLS,
+  ...CALCULATOR_TOOLS,
   ...INVESTMENT_WRITE_TOOLS,
   ...FAMILY_WRITE_TOOLS,
   ...INCOME_WRITE_TOOLS,
   ...HEALTH_WRITE_TOOLS,
   ...DIET_WRITE_TOOLS,
   ...DIET_FILE_TOOLS,
+  ...INCOME_FILE_TOOLS,
 ];

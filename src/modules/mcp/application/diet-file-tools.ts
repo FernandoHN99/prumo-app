@@ -7,65 +7,13 @@ import { dateOnly, dietId, photoFieldsSchema, POSES, type PhotoFieldsInput } fro
 import { getDietSummary } from "@/modules/diet/application/get-diet-view";
 import { dateToDateOnly } from "@/modules/diet/domain/dates";
 import { cleanFileName, MAX_PDF_BYTES, MAX_PHOTO_BYTES } from "@/modules/diet/domain/files";
-import { connectionCanWrite } from "@/modules/mcp/application/oauth";
 import { check, inDiet } from "@/modules/mcp/application/diet-tools";
-import { ToolInputError, type ToolContext, type ToolDefinition, type ToolOutput } from "@/modules/mcp/application/tool-kit";
+import { attachment, downloadAttachment, uploadInstructions, type ChatFile } from "@/modules/mcp/application/file-kit";
+import { ToolInputError, type ToolDefinition } from "@/modules/mcp/application/tool-kit";
 import { asOwner } from "@/modules/mcp/application/write-kit";
-import { createUploadGrant, MAX_DIRECT_UPLOAD_BYTES, UPLOAD_GRANT_TTL_MS, type UploadTarget } from "@/modules/mcp/domain/upload-grant";
-import { downloadChatFile } from "@/modules/mcp/infrastructure/chat-file";
 
-// Envio de fotos e do PDF da dieta pelo assistente (spec 146). Três caminhos, na mesma ferramenta: o ChatGPT troca o
-// anexo da conversa por um endereço temporário (`openai/fileParams`) e o servidor baixa; o assistente que executa código
-// manda os bytes para `/api/mcp/arquivos` com um código de 15 minutos; e, se nada disso der, o usuário abre a tela pelo
-// link. Quem confere o tipo pelos bytes, o tamanho e o dono é o mesmo caso de uso da tela.
-
-/** O formato que o ChatGPT exige para um arquivo: estes quatro campos, só os dois primeiros obrigatórios. */
-const chatFile = z.object({ download_url: z.string().max(8000), file_id: z.string().max(400), mime_type: z.string().max(200).optional(), file_name: z.string().max(400).optional() });
-
-type ChatFile = z.infer<typeof chatFile>;
-
-// Alguns clientes mandam só um texto no lugar do anexo: conta como "não veio", e a resposta ensina os outros caminhos.
-const attachment = (what: string) =>
-  chatFile
-    .optional()
-    .catch(undefined)
-    .describe(`${what} anexado pelo usuário na conversa. No ChatGPT, passe o anexo. Se o seu cliente não anexa arquivos a ferramentas, omita: a resposta traz como enviar. Nunca invente um endereço.`);
-
-/** O que responder quando o arquivo não veio na chamada: nada foi gravado, e como enviar. */
-function uploadInstructions(context: ToolContext, target: UploadTarget, contentType: string, screen: string): ToolOutput {
-  const code = createUploadGrant({ connectionId: context.connectionId, userId: context.userId, target }, process.env.BETTER_AUTH_SECRET);
-
-  return {
-    rows: 0,
-    payload: {
-      ok: false,
-      arquivo_recebido: false,
-      nada_foi_alterado: true,
-      envio_direto: {
-        metodo: "PUT",
-        endereco: `${context.origin}/api/mcp/arquivos`,
-        cabecalhos: { Authorization: `Bearer ${code}`, "Content-Type": contentType },
-        corpo: "os bytes do arquivo, sem base64 nem formulário",
-        limite_mb: MAX_DIRECT_UPLOAD_BYTES / 1024 / 1024,
-        valido_por_minutos: UPLOAD_GRANT_TTL_MS / 60_000,
-      },
-      tela: `${context.origin}${screen}`,
-      instrucao:
-        "O arquivo não veio na chamada. Se você executa código com acesso à rede e tem o arquivo, envie-o por envio_direto (curl --data-binary @arquivo), reduzindo a foto se passar do limite. Senão, ou se o envio falhar, dê ao usuário o link de 'tela' para ele enviar por lá. Não mostre o código ao usuário e não diga que o arquivo foi guardado sem a confirmação do servidor.",
-    },
-  };
-}
-
-/** Baixa o anexo e confere a conexão de novo: ela pode ter sido revogada enquanto o arquivo vinha. */
-async function download(context: ToolContext, address: string, maxBytes: number) {
-  const bytes = await downloadChatFile(address, maxBytes);
-
-  if (!(await connectionCanWrite(context.connectionId, context.userId))) {
-    throw new ToolInputError("Esta conexão não pode mais gravar. Nada foi guardado.");
-  }
-
-  return bytes;
-}
+// Envio de fotos e do PDF da dieta pelo assistente (spec 146). Os caminhos de envio estão em `file-kit.ts`; quem confere o
+// tipo pelos bytes, o tamanho e o dono é o mesmo caso de uso da tela.
 
 const sendPhotoInput = z.object({
   requestId: dietId.optional().describe("Para uma foto NOVA: um UUID novo por foto. Repetir a chamada com o mesmo não duplica."),
@@ -142,7 +90,7 @@ const sendPhotoTool: ToolDefinition = {
       return uploadInstructions(context, { kind: "foto", replace, photo }, "image/jpeg", photo.checkInId ? `/dieta/check-ins/${photo.checkInId}` : "/dieta/check-ins");
     }
 
-    const bytes = await download(context, args.arquivo.download_url, MAX_PHOTO_BYTES);
+    const bytes = await downloadAttachment(context, args.arquivo.download_url, MAX_PHOTO_BYTES);
     return inDiet(
       context,
       "fotos",
@@ -189,7 +137,7 @@ const sendPdfTool: ToolDefinition = {
       return uploadInstructions(context, { kind: "pdf", planId: args.planId, fileName }, "application/pdf", screen);
     }
 
-    const bytes = await download(context, args.arquivo.download_url, MAX_PDF_BYTES);
+    const bytes = await downloadAttachment(context, args.arquivo.download_url, MAX_PDF_BYTES);
     return inDiet(context, "dietas", [args.planId], () => attachPlanFile(args.planId, bytes, fileName), () => ({ message: "PDF guardado.", extra: { arquivo_recebido: true } }));
   },
 };

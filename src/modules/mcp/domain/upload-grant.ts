@@ -2,10 +2,11 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 type PhotoField = "checkInId" | "takenOn" | "pose" | "fasted" | "notes";
 
-// Autorização de UM envio de arquivo (spec 146): o assistente que não consegue anexar o arquivo à chamada recebe este
+// Autorização de envio de arquivo (specs 146 e 148): o assistente que não consegue anexar o arquivo à chamada recebe este
 // código e manda os bytes por HTTP. Assinado e sem estado, como o código das duas etapas: amarra a conexão, o usuário e
-// exatamente o que será gravado (os dados da foto, com o id dela, ou a dieta do PDF), e vence em 15 minutos. Repetir o
-// envio grava por cima do mesmo registro. Vai no cabeçalho, nunca na URL, para não ficar em histórico nem em log.
+// exatamente o que será gravado (os dados da foto, com o id dela, ou a dieta do PDF), e vence em 15 minutos. Dentro
+// do prazo o código pode ser repetido: a foto e o PDF da dieta gravam por cima do mesmo registro; o do holerite aceita outro PDF
+// para o mesmo mês. A conexão já podia fazer isso pela ferramenta. Vai no cabeçalho, nunca na URL, para não ficar em histórico nem em log.
 
 export const UPLOAD_GRANT_TTL_MS = 15 * 60 * 1000;
 /** O corpo de uma função na Vercel vai até ~4,5 MB. */
@@ -17,7 +18,13 @@ const MAX_CODE_LENGTH = 8192;
 
 export type UploadTarget =
   | { kind: "foto"; /** Troca o arquivo de uma foto que precisa existir, mudando só estes campos; nulo numa foto nova. */ replace: PhotoField[] | null; photo: { id: string; checkInId: string | null; takenOn: string; pose: string; fasted: boolean | null; notes: string | null } }
-  | { kind: "pdf"; planId: string; fileName: string };
+  | { kind: "pdf"; planId: string; fileName: string }
+  /** O PDF de um holerite, num mês de Renda já lançado (spec 148). */
+  | { kind: "holerite"; monthId: string; fileName: string }
+  | TimesheetTarget;
+
+/** A folha de horas (spec 148): sem `stamp`, só lê e mostra; com ele, grava os meses se o arquivo e a prévia forem os mesmos. */
+export type TimesheetTarget = { kind: "folha"; fileName: string; months: string[] | null; stamp: string | null };
 
 export type UploadGrant = { connectionId: string; userId: string; target: UploadTarget };
 

@@ -29,7 +29,8 @@ export interface IncomeRepository {
   /** Grava competência, gastos e, se foram trocados, holerites e entradas. Lança `IncomeUniqueConflict`. */
   save(month: IncomeMonth): Promise<void>;
 
-  linkDocuments(monthId: string, ids: readonly string[]): Promise<void>;
+  /** Liga os PDFs sem mês (ou já deste mês) e devolve quantos ficaram no mês. */
+  linkDocuments(monthId: string, ids: readonly string[]): Promise<number>;
   removeDocuments(monthId: string, ids: readonly string[]): Promise<StoredFile[]>;
 
   statements(monthId: string): Promise<StoredStatement[]>;

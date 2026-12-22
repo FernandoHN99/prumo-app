@@ -9,7 +9,7 @@ import type { ExposedTable } from "@/modules/mcp/application/tables";
 export class ToolInputError extends Error {}
 
 /** Resposta de uma ferramenta: o texto JSON que o assistente lê. */
-export type ToolOutput = { payload: unknown; table?: string; rows?: number };
+export type ToolOutput = { payload: unknown; table?: string; rows?: number; /** Só mostrou o que faria, sem gravar: vai assim para o log. */ stage?: "previa" };
 
 export type ToolContext = {
   userId: string;

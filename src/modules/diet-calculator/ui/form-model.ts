@@ -1,6 +1,7 @@
 import type { Macros, Profile } from "@/modules/diet-calculator/domain/macros";
 import {
   ACTIVITY_LEVELS,
+  COEFFICIENT_LIMITS,
   DEFAULT_COEFFICIENTS,
   GOALS,
   PROFILE_LIMITS,
@@ -50,16 +51,6 @@ export const DEFAULT_PROFILE: ProfileForm = {
 };
 
 export const EMPTY_PLAN: PlanForm = { bmr: null, tdee: null, goalKcal: "", protein: "", fat: "", carbs: "", basis: null };
-
-export const COEFFICIENT_LIMITS: Record<keyof Coefficients, { min: number; max: number }> = {
-  proteinLoss: { min: 0, max: 5 },
-  proteinMaintain: { min: 0, max: 5 },
-  proteinGain: { min: 0, max: 5 },
-  fatMale: { min: 0, max: 5 },
-  fatFemale: { min: 0, max: 5 },
-  deficitPercent: { min: 0, max: 50 },
-  surplusKcal: { min: 0, max: 1500 },
-};
 
 const COEFFICIENT_KEYS = Object.keys(DEFAULT_COEFFICIENTS) as (keyof Coefficients)[];
 

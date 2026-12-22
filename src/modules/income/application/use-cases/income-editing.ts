@@ -236,6 +236,34 @@ export class IncomeEditing {
     });
   }
 
+  /** Liga a um mês já lançado um PDF guardado e ainda sem mês. */
+  linkDocument(monthId: string, documentId: string): Promise<Either<IncomeEditError, void>> {
+    return expected(() =>
+      this.deps.unitOfWork.run(async (income) => {
+        if (!(await income.exists(monthId))) {
+          throw new IncomeEditError(MONTH_NOT_FOUND);
+        }
+
+        if ((await income.linkDocuments(monthId, [documentId])) === 0) {
+          throw new IncomeEditError("Este PDF acabou de ser ligado a outro mês ou apagado. Confira e tente de novo.");
+        }
+      }),
+    );
+  }
+
+  /** Remove só um PDF anexado ao mês; o resto do mês fica. O arquivo sai do armazenamento depois da transação. */
+  removeDocument(monthId: string, documentId: string): Promise<Either<IncomeEditError, void>> {
+    return expected(async () => {
+      const removed = await this.deps.unitOfWork.run((income) => income.removeDocuments(monthId, [documentId]));
+
+      if (removed.length === 0) {
+        throw new IncomeEditError("PDF não encontrado neste mês. Atualize a página e tente de novo.");
+      }
+
+      await this.deps.files.remove(removed);
+    });
+  }
+
   /** Exclui o mês, os holerites e as horas dele. Devolve o token do desfazer; os PDFs saem com o mês. */
   deleteMonth(id: string): Promise<Either<IncomeEditError, { month: Competence; undoToken: string }>> {
     return expected(async () => {

@@ -1,3 +1,4 @@
+import { requestOrigin } from "@/modules/mcp/application/origin";
 import { connectionStillWrites, receiveUpload } from "@/modules/mcp/application/receive-upload";
 import { MAX_DIRECT_UPLOAD_BYTES, readUploadGrant } from "@/modules/mcp/domain/upload-grant";
 import { readLimited } from "@/modules/mcp/infrastructure/chat-file";
@@ -10,8 +11,8 @@ const reply = (status: number, mensagem: string) => Response.json({ ok: false, m
 const expired = () => reply(401, "Código de envio inválido ou vencido. Chame a ferramenta de novo para receber outro.");
 const tooBig = () => reply(413, `O arquivo passa de ${MAX_DIRECT_UPLOAD_BYTES / 1024 / 1024} MB. Reduza-o e envie de novo.`);
 
-// Envio direto de uma foto ou do PDF da dieta pelo assistente (spec 146): os bytes no corpo e, no cabeçalho, o código que
-// `enviar_foto_dieta` ou `enviar_pdf_dieta` devolveu. Não usa cookie, e o código só serve para aquele arquivo. Sem CORS:
+// Envio direto de um arquivo pelo assistente (specs 146 e 148): os bytes no corpo e, no cabeçalho, o código que a ferramenta
+// de envio devolveu. Não usa cookie, e o código só serve para aquele destino. Sem CORS:
 // não é para páginas de outros sites. Nada do corpo é lido antes de o código e a conexão valerem.
 export async function PUT(request: Request) {
   const code = /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
@@ -42,6 +43,6 @@ export async function PUT(request: Request) {
     return expired();
   }
 
-  const { status, body } = await receiveUpload(grant, bytes);
+  const { status, body } = await receiveUpload(grant, bytes, requestOrigin(request) ?? new URL(request.url).origin);
   return Response.json(body, { status, headers: { "cache-control": "no-store" } });
 }

@@ -3,9 +3,9 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { XIcon } from "@phosphor-icons/react/dist/ssr";
 
-import type { Coefficients } from "@/modules/diet-calculator/domain/parameters";
+import { COEFFICIENT_LIMITS, type Coefficients } from "@/modules/diet-calculator/domain/parameters";
 import { NumberField } from "@/modules/diet-calculator/ui/fields";
-import { COEFFICIENT_LIMITS, type CoefficientsForm } from "@/modules/diet-calculator/ui/form-model";
+import type { CoefficientsForm } from "@/modules/diet-calculator/ui/form-model";
 import { backdropClass, primaryButtonClass, secondaryButtonClass } from "@/modules/portfolio/ui/edit-dialogs";
 
 // Os ajustes da calculadora de dieta (spec 135): os coeficientes do NutrIA, editáveis, num modal aberto pelo

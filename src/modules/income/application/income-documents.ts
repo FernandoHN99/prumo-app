@@ -13,6 +13,8 @@ import { getIncomeContext } from "@/modules/income/application/income-db";
 // o que ninguém ligou em 24 horas é apagado.
 
 export const DOCUMENT_KIND_PAYSLIP = "PAYSLIP";
+/** O limite do PDF de um holerite anexado. */
+export const MAX_PAYSLIP_PDF_BYTES = 2 * 1024 * 1024;
 const ORPHAN_TTL_MS = 24 * 60 * 60 * 1000;
 
 export type StoredDocument = {
@@ -30,6 +32,11 @@ export function cleanFileName(name: unknown) {
   const base = typeof name === "string" ? (name.split(/[\\/]/).pop() ?? "") : "";
   const cleaned = base.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 120);
   return cleaned || "holerite.pdf";
+}
+
+/** Um PDF pelos primeiros bytes, dentro do limite. */
+export function isPayslipPdf(bytes: Uint8Array) {
+  return bytes.length <= MAX_PAYSLIP_PDF_BYTES && Buffer.from(bytes.subarray(0, 5)).toString("latin1") === "%PDF-";
 }
 
 const sha256Of = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");

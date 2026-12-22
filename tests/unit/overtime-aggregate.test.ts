@@ -113,3 +113,33 @@ test("caso de uso: regras recusadas não gravam; aceitas recalculam os importado
   assert.equal(repository.savedRules[0].note, "nova regra");
   assert.equal(repository.recomputed, 1);
 });
+
+test("caso de uso: trocar o tipo de um dia refaz as horas pela folha e guarda o resto do mês", async () => {
+  const { repository, editing } = makeInMemoryOvertime();
+  await editing.saveEntry(entry({ compensated: 100, payments: [{ paymentMonth: "2026-12", lines: [{ kind: "OVERTIME_50", hours: 300 }], note: null }] }));
+  // Uma quarta com 10 h e um sábado com 4 h, na jornada de 8 h.
+  repository.sheetDays.set("m-1", [
+    { id: "d-1", date: "2026-11-04", hours: 1000, dayType: "WORKDAY", manualType: false },
+    { id: "d-2", date: "2026-11-07", hours: 400, dayType: "SATURDAY", manualType: false },
+  ]);
+
+  assert.ok((await editing.changeDayTypes("m-1", [{ dayId: "d-1", dayType: "HOLIDAY" }])).isRight());
+  const month = repository.items[0];
+  assert.deepEqual([month.totals.weekday, month.totals.holiday, month.totals.saturday], [0, 1000, 400]);
+  assert.equal(month.source, "IMPORT", "as horas voltam a seguir a folha");
+  assert.deepEqual([month.compensated, month.note, month.payments.length], [100, "plantão do fim de semana", 1]);
+  assert.equal(repository.sheetDays.get("m-1")![0].manualType, true);
+
+  // Repetir o tipo que o dia já tem não troca as horas digitadas à mão pelas da folha.
+  assert.ok((await editing.saveEntry(entry({ id: "m-1", totals: { ...month.totals, holiday: 700 }, payments: undefined }))).isRight());
+  assert.match(((await editing.changeDayTypes("m-1", [{ dayId: "d-1", dayType: "HOLIDAY" }])).value as Error).message, /nada mudou/);
+  assert.equal(repository.items[0].totals.holiday, 700);
+
+  // Voltar ao tipo do calendário desfaz a marca de escolhido à mão.
+  assert.ok((await editing.changeDayTypes("m-1", [{ dayId: "d-1", dayType: "WORKDAY" }])).isRight());
+  assert.equal(repository.items[0].totals.weekday, 200);
+  assert.equal(repository.sheetDays.get("m-1")![0].manualType, false);
+
+  assert.match(((await editing.changeDayTypes("m-1", [{ dayId: "outro", dayType: "SUNDAY" }])).value as Error).message, /Dia não encontrado/);
+  assert.match(((await editing.changeDayTypes("nenhum", [{ dayId: "d-1", dayType: "SUNDAY" }])).value as Error).message, /Mês não encontrado/);
+});
