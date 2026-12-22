@@ -14,14 +14,22 @@ Antes de solicitar aprovação, conclua o trabalho e as verificações
 pertinentes e apresente o escopo e a mensagem proposta. Sem aprovação,
 deixe as alterações disponíveis para revisão, sem executar o commit.
 
-**Autorização permanente (2026-12-12):** trabalho pedido pelo usuário, pronto e conferido pode receber commit e merge na
-`dev` local sem nova pergunta, para ele testar em `localhost:3000`. Depois do merge, a branch e o worktree da
-tarefa são apagados. Só o que é da tarefa: alterações de outra sessão ficam como estão.
+**A aprovação vale para a cascata inteira (decisão do usuário, 2026-12-22).** O usuário testa a tarefa no servidor do próprio
+worktree, antes do commit. Quando ele autoriza o commit na `dev`, autoriza também, sem nova pergunta, tudo o que vem depois
+para aquela tarefa:
 
-**Push da `dev` (2026-12-22):** quando o commit na `dev` local está autorizado, envie-o também para a `origin/dev`, sem nova pergunta:
-`git push origin dev`, depois do merge e com o hook de privacidade aprovado. Nunca com `--force`; se o remoto tiver commits que faltam
-aqui, pare e avise o usuário. O repositório é público e a Vercel não publica a `dev`. `main`, publicação e produção continuam pedindo
-aprovação a cada vez.
+1. commit no worktree e merge na `dev` local;
+2. `git push origin dev`;
+3. PR para a `main`, merge e pós-deploy, como em [Publicação](#publicação-um-pr-por-tarefa);
+4. remoção do worktree e da branch da tarefa.
+
+A `dev` é a etapa intermediária de onde saem os PRs, não o lugar do teste. Por isso o agente **não** faz commit na `dev` por conta
+própria: sem a autorização, o trabalho fica no worktree (isto substitui a autorização permanente de 2026-12-12). Se o usuário
+limitar o pedido ("só na `dev`", "não publique"), pare onde ele disse.
+
+A cascata para, e o agente pergunta, quando: uma verificação falha; há commit de outra tarefa no caminho; o remoto tem commits que
+faltam aqui (nunca use `--force`); ou aparece passo destrutivo, custo ou risco que o usuário não conhecia ao autorizar, como
+migração que altera ou apaga dados existentes. Só entra o que é da tarefa: alterações de outra sessão ficam como estão.
 
 ## Mensagens
 
@@ -72,7 +80,7 @@ Desde 2026-10-05 ([spec 072](../.ai/specs/072-dev-branch-and-local-tools.md)):
   Vercel não publica essa branch (`vercel.json`), porque o Preview usaria o banco
   da produção;
 - `main`: a produção. Cada push publica o app e aplica as migrações. Ela recebe
-  a `dev` por PR, um por tarefa, quando o usuário aprovar a publicação
+  a `dev` por PR, um por tarefa, quando o usuário autoriza a tarefa
   ([Publicação](#publicação-um-pr-por-tarefa)).
 
 As duas branches têm o mesmo código, e o app é igual na `dev` e na produção: não há
@@ -102,7 +110,7 @@ git worktree add ../wt-<tarefa> -b <tarefa> dev
 - Quando o usuário precisa ver o resultado (tela, fluxo), ele valida antes do merge,
   num servidor subido no próprio worktree, numa porta a partir de 3200. O passo a
   passo está na seção 7 da skill [new-task](../.agents/skills/new-task/SKILL.md).
-- Ao concluir, o commit e o merge na `dev` local seguem a autorização acima. Depois
+- Commit e merge na `dev` local seguem a aprovação acima. Depois
   do merge, remova o worktree (`git worktree remove ../wt-<tarefa>`) e apague a
   branch (`git branch -d <tarefa>`).
 - Um worktree nunca leva alterações não commitadas da pasta principal: ele parte do
@@ -118,9 +126,8 @@ Decisão do usuário em 2026-12-22. Quem abre o PR, faz o merge e cuida do pós-
 publica a tarefa. Não há automação por horário nem merge automático no GitHub: um robô não
 sabe se a tarefa pede snapshot, variável nova ou republicação do job de cotações.
 
-1. **Autorização.** O usuário testa a tarefa na `dev` e diz que pode publicar. Isso vale para o ciclo
-   inteiro daquela tarefa (PR, merge e os passos listados no PR), e só para ela. Passo destrutivo ou
-   não previsto no que foi apresentado pede nova pergunta.
+1. **Autorização.** É a mesma do commit na `dev` ([Aprovação](#aprovação-do-usuário)) e vale só para aquela
+   tarefa. Por isso, ao pedi-la, apresente também migrações, riscos e passos de antes e depois do deploy.
 2. **Ponto da `dev`.** O PR sai de uma branch criada no commit em que a tarefa terminou na `dev`, não da
    `dev` inteira, para o que entrar depois ficar no PR seguinte:
 
@@ -133,7 +140,7 @@ sabe se a tarefa pede snapshot, variável nova ou republicação do job de cota�
 
 3. **Ordem.** As tarefas são publicadas na ordem em que entraram na `dev`: publicar a segunda antes da
    primeira leva as duas. Se o `git log` acima mostrar commit de outra tarefa, pare e apresente ao
-   usuário. Publique logo depois do teste, sem acumular; tarefa que ainda não pode ir ao ar fica no
+   usuário. Publique logo depois do merge na `dev`, sem acumular; tarefa que ainda não pode ir ao ar fica no
    próprio worktree, fora da `dev`.
 4. **Descrição do PR.** O que muda, migrações, riscos, verificações feitas, como voltar e duas listas: o
    que fazer **antes** do merge (snapshot, variáveis) e **depois** do deploy (job de cotações, conferências).
