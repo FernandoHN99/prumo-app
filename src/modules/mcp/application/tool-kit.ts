@@ -9,10 +9,14 @@ import type { ExposedTable } from "@/modules/mcp/application/tables";
 export class ToolInputError extends Error {}
 
 /** Resposta de uma ferramenta: o texto JSON que o assistente lê. */
-export type ToolOutput = { payload: unknown; table?: string; rows?: number };
+export type ToolOutput = { payload: unknown; table?: string; rows?: number; /** Só mostrou o que faria, sem gravar: vai assim para o log. */ stage?: "previa" };
 
 export type ToolContext = {
   userId: string;
+  /** A conexão que chamou: a autorização de envio de arquivo fica presa a ela (spec 146). */
+  connectionId: string;
+  /** De onde o app fala, para montar os endereços que o assistente recebe. */
+  origin: string;
   db: PrismaClient;
   tables: ExposedTable[];
   /** Símbolos de cotação do usuário; lidos só quando a chamada precisa deles. */
@@ -29,6 +33,8 @@ export type ToolDefinition = {
   schema: z.ZodType;
   /** Trata dado sensível (Saúde, spec 120): uma falha interna vai para o log só com o tipo do erro. */
   sensitive?: boolean;
+  /** Argumentos que são arquivos anexados na conversa (spec 146): o ChatGPT os troca por um endereço temporário. */
+  fileParams?: readonly string[];
   /** `write` exige o escopo `escrita` na conexão (spec 111); o padrão é `read`. */
   access?: "read" | "write";
   /** Apaga, liquida ou fecha: anotada como destrutiva e, por padrão, em duas etapas. */
@@ -37,7 +43,10 @@ export type ToolDefinition = {
   requiresConfirmation?(args: never): boolean;
   /** Descreve o que seria afetado, sem gravar; obrigatório nas ferramentas em duas etapas. */
   preview?(args: never, context: ToolContext): Promise<ToolPreview>;
-  run(args: never, context: ToolContext): Promise<ToolOutput>;
+  /** O estado do que será apagado: se mudar entre as duas etapas, o código deixa de valer e a prévia é refeita. */
+  confirmationState?(args: never, context: ToolContext): Promise<string | null>;
+  /** `state`: o `confirmationState` que o código de confirmação cobriu. */
+  run(args: never, context: ToolContext, state?: string | null): Promise<ToolOutput>;
 };
 
 /** Campo das ferramentas em duas etapas: o código que a primeira chamada devolveu. */

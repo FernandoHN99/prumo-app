@@ -23,7 +23,7 @@ import {
 import { addPosition, cloneLatestMonth, editPosition, removePosition, setMonthOpen, updateMonthQuotes } from "@/modules/portfolio/application/month-editing";
 import { ensureMonthsUpToDate } from "@/modules/portfolio/application/month-rollover";
 import { addTransaction, liquidatePosition, removeTransaction, updateTransaction } from "@/modules/portfolio/application/position-transactions";
-import { saveTargetPlan } from "@/modules/portfolio/application/target-plan-editing";
+import { ensureDefaultTargetPlan, saveTargetPlan } from "@/modules/portfolio/application/target-plan-editing";
 import { checkTicker } from "@/modules/quotes/application/check-ticker";
 import { ASSET_KINDS } from "@/modules/portfolio/domain/asset-kinds";
 import { getPortfolioDb } from "@/modules/portfolio/application/portfolio-db";
@@ -271,11 +271,33 @@ const targetPlanTool: ToolDefinition = {
   },
 };
 
+const defaultTargetsTool: ToolDefinition = {
+  name: "criar_metas_padrao",
+  title: "Criar as metas padrão",
+  access: "write",
+  description:
+    "Cria o plano de metas quando ainda não existe nenhum ativo: as categorias da competência mais recente, divididas em partes iguais dentro de cada grupo. É só um ponto de partida, não uma recomendação; ajuste depois com salvar_metas_alocacao. Se já houver um plano ativo, nada muda. Sem argumentos.",
+  schema: noArguments,
+  async run(_args, context) {
+    const { result, changes } = await asOwner(context, () => withChanges({ metas: () => snapshotTargetPlan(context.db) }, () => ensureDefaultTargetPlan()));
+
+    if (result === "no-positions") {
+      throw new ToolInputError("Ainda não há posições classificadas para montar as metas. Inclua as posições antes.");
+    }
+
+    if (result === "created") {
+      await refreshScreens(INVESTMENT_SCREENS);
+    }
+
+    return writeOutput(result === "created" ? "Metas padrão criadas." : "Já existe um plano de metas ativo: nada mudou.", changes);
+  },
+};
+
 const tickerInput = z.object({
   monthId: z.string().uuid().describe("Id da competência aberta em que o ativo será incluído."),
   kind: z.enum(ASSET_KINDS).describe("Tipo do ativo (os mesmos valores de assets/newAsset.kind)."),
   ticker: z.string().trim().min(1).max(120),
-  coinId: z.string().trim().min(1).max(120).optional().describe("CoinGecko: id da moeda, quando há mais de uma com o mesmo símbolo."),
+  coinId: z.string().trim().min(1).max(120).optional().describe("Cripto: id da moeda no CoinGecko, quando há mais de uma com o mesmo símbolo. Tesouro: o coinId de listar_titulos_tesouro."),
 });
 
 const checkTickerTool: ToolDefinition = {
@@ -304,5 +326,6 @@ export const INVESTMENT_WRITE_TOOLS: readonly ToolDefinition[] = [
   removeTransactionTool,
   liquidateTool,
   targetPlanTool,
+  defaultTargetsTool,
   checkTickerTool,
 ];

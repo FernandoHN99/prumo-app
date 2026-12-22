@@ -3,21 +3,19 @@ import { randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import type { UnitOfWork } from "@/core/unit-of-work";
 import { SCOPED_USER } from "@/lib/scoped-prisma";
-import {
-  IncomeUniqueConflict,
-  type DeletedMonthBundle,
-  type IncomeEntryRow,
-  type IncomeRepository,
-  type MonthValues,
-  type PaymentHours,
-  type PayslipRow,
-  type StatementRow,
-} from "@/modules/income/application/ports/income";
+import { competenceDate, competenceOf, type Competence } from "@/lib/competence";
+import { centsToDecimal, type Cents } from "@/lib/money";
+import { IncomeUniqueConflict, type DeletedMonthBundle, type IncomeRepository } from "@/modules/income/application/ports/income";
 import { readStatements, STATEMENT_SELECT } from "@/modules/income/application/payslip-statements";
+import type { IncomeMonth } from "@/modules/income/domain/entities/income-month";
+import type { IncomeEntryKind, PayslipKind } from "@/modules/income/domain/income";
 import type { HourKind } from "@/modules/income/domain/income-hours";
+import type { Hours, OvertimePayKind } from "@/modules/income/domain/overtime";
+import type { PayslipStatement } from "@/modules/income/domain/payslip-statement";
+import { INCOME_MONTH_INCLUDE, IncomeMonthMapper, StatementMapper } from "@/modules/income/infrastructure/prisma/income-month-mapper";
 
-// Adaptador do Prisma de Renda (spec 142, F5). O cliente está preso ao usuário; o retrato do mês excluído e a
-// restauração são os mesmos de antes da F5.
+// Adaptador do Prisma de Renda (spec 142, F5; mapper desde a F7). O cliente está preso ao usuário; o retrato do mês
+// excluído e a restauração são os mesmos de antes da F5.
 
 type Transaction = Prisma.TransactionClient;
 
@@ -37,8 +35,8 @@ const text = (value: { toString(): string } | null) => (value === null ? null : 
 
 type Bundle = {
   month: { id: string; month: Date; cardSpend: string | null; pixSpend: string | null; mealVoucherSpend: string | null; createdAt: Date };
-  payslips: (Omit<PayslipRow, "grossSalary" | "netSalary"> & { id: string; incomeMonthId: string; grossSalary: string; netSalary: string; createdAt: Date })[];
-  entries: (IncomeEntryRow & { id: string; incomeMonthId: string })[];
+  payslips: { id: string; incomeMonthId: string; kind: PayslipKind; label: string | null; employer: string; startsOn: Date; endsOn: Date; grossSalary: string; netSalary: string; prorated: boolean; taxable: boolean; createdAt: Date }[];
+  entries: { id: string; incomeMonthId: string; createdAt: Date; kind: IncomeEntryKind; label: string | null; amount: string }[];
   hourRecords: { id: string; incomeMonthId: string; kind: HourKind; paidHours: string | null; paidAmount: string | null; note: string | null; createdAt: Date }[];
   statements: Prisma.IncomeStatementGetPayload<{ include: { lines: true } }>[];
   overtimePayments: { id: string; overtimeMonthId: string; paymentMonth: Date; hours50: string; hours75: string; hours100: string; note: string | null; createdAt: Date }[];
@@ -47,50 +45,65 @@ type Bundle = {
 export class PrismaIncomeRepository implements IncomeRepository {
   constructor(private readonly db: Transaction) {}
 
-  async monthExists(id: string) {
+  async exists(id: string) {
     return (await this.db.incomeMonth.count({ where: { id } })) > 0;
   }
 
-  async monthTaken(month: Date, exceptId?: string) {
-    return (await this.db.incomeMonth.findFirst({ where: { month, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } })) !== null;
+  async findById(id: string) {
+    const row = await this.db.incomeMonth.findFirst({ where: { id }, include: INCOME_MONTH_INCLUDE });
+    return row ? IncomeMonthMapper.toDomain(row) : null;
   }
 
-  async monthAt(month: Date) {
-    return (await this.db.incomeMonth.findFirst({ where: { month }, select: { id: true } }))?.id ?? null;
+  async monthTaken(month: Competence, exceptId?: string) {
+    const where = { month: competenceDate(month), ...(exceptId ? { id: { not: exceptId } } : {}) };
+    return (await this.db.incomeMonth.findFirst({ where, select: { id: true } })) !== null;
   }
 
-  month(id: string) {
-    return this.db.incomeMonth.findFirst({ where: { id }, select: { id: true, month: true } });
+  async monthAt(month: Competence) {
+    return (await this.db.incomeMonth.findFirst({ where: { month: competenceDate(month) }, select: { id: true } }))?.id ?? null;
   }
 
-  async createMonth(id: string, month: Date, values: MonthValues) {
-    await unique(() => this.db.incomeMonth.create({ data: { id, userId: SCOPED_USER, month, ...values } }));
+  async create(month: IncomeMonth) {
+    const id = month.id.toString();
+    await unique(() => this.db.incomeMonth.create({ data: { id, userId: SCOPED_USER, ...IncomeMonthMapper.toPrisma(month) } }));
+    await this.saveChildren(month);
   }
 
-  async updateMonth(id: string, month: Date, values: MonthValues) {
-    await unique(() => this.db.incomeMonth.update({ where: { id }, data: { month, ...values } }));
+  async save(month: IncomeMonth) {
+    await unique(() => this.db.incomeMonth.update({ where: { id: month.id.toString() }, data: IncomeMonthMapper.toPrisma(month) }));
+    await this.saveChildren(month);
   }
 
-  async replacePayslips(monthId: string, payslips: readonly PayslipRow[]) {
-    await this.db.incomePayslip.deleteMany({ where: { incomeMonthId: monthId } });
-    if (payslips.length > 0) {
-      await this.db.incomePayslip.createMany({ data: payslips.map((payslip) => ({ ...payslip, userId: SCOPED_USER, incomeMonthId: monthId })) });
+  /** Holerites e entradas trocam inteiros, e só quando o agregado os trocou. */
+  private async saveChildren(month: IncomeMonth) {
+    const incomeMonthId = month.id.toString();
+
+    if (month.payslipsChanged) {
+      await this.db.incomePayslip.deleteMany({ where: { incomeMonthId } });
+      if (month.payslips.length > 0) {
+        await this.db.incomePayslip.createMany({
+          data: month.payslips.map((payslip) => ({ ...IncomeMonthMapper.payslipToPrisma(payslip), userId: SCOPED_USER, incomeMonthId })),
+        });
+      }
     }
-  }
 
-  async replaceEntries(monthId: string, entries: readonly IncomeEntryRow[]) {
-    await this.db.incomeEntry.deleteMany({ where: { incomeMonthId: monthId } });
-    if (entries.length > 0) {
-      await this.db.incomeEntry.createMany({ data: entries.map((entry) => ({ ...entry, userId: SCOPED_USER, incomeMonthId: monthId })) });
+    if (month.entriesChanged) {
+      await this.db.incomeEntry.deleteMany({ where: { incomeMonthId } });
+      if (month.entries.length > 0) {
+        await this.db.incomeEntry.createMany({
+          data: month.entries.map((entry) => ({ ...IncomeMonthMapper.entryToPrisma(entry), userId: SCOPED_USER, incomeMonthId })),
+        });
+      }
     }
   }
 
   async linkDocuments(monthId: string, ids: readonly string[]) {
-    if (ids.length === 0) return;
-    await this.db.incomeDocument.updateMany({
+    if (ids.length === 0) return 0;
+    const { count } = await this.db.incomeDocument.updateMany({
       where: { id: { in: [...ids] }, OR: [{ incomeMonthId: null }, { incomeMonthId: monthId }] },
       data: { incomeMonthId: monthId },
     });
+    return count;
   }
 
   async removeDocuments(monthId: string, ids: readonly string[]) {
@@ -112,34 +125,37 @@ export class PrismaIncomeRepository implements IncomeRepository {
     return (await this.db.incomeStatement.deleteMany({ where: { id: { in: [...ids] }, ...(monthId ? { incomeMonthId: monthId } : {}) } })).count;
   }
 
-  async createStatement(monthId: string, { lines, ...statement }: StatementRow, id?: string) {
+  async createStatement(monthId: string, statement: PayslipStatement, id?: string) {
     const created = await this.db.incomeStatement.create({
-      data: { ...(id ? { id } : {}), userId: SCOPED_USER, incomeMonthId: monthId, ...statement },
+      data: { ...(id ? { id } : {}), userId: SCOPED_USER, incomeMonthId: monthId, ...StatementMapper.toPrisma(statement) },
       select: { id: true },
     });
     await this.db.incomeStatementLine.createMany({
-      data: lines.map((line) => ({ ...line, userId: SCOPED_USER, statementId: created.id })) as Prisma.IncomeStatementLineCreateManyInput[],
+      data: StatementMapper.linesToPrisma(statement).map((line) => ({ ...line, userId: SCOPED_USER, statementId: created.id })),
     });
     return created.id;
   }
 
-  countPayments(paymentMonth: Date) {
-    return this.db.overtimePayment.count({ where: { paymentMonth } });
+  countPayments(paymentMonth: Competence) {
+    return this.db.overtimePayment.count({ where: { paymentMonth: competenceDate(paymentMonth) } });
   }
 
-  async movePayments(from: Date, to: Date) {
-    await this.db.overtimePayment.updateMany({ where: { paymentMonth: from }, data: { paymentMonth: to } });
+  async movePayments(from: Competence, to: Competence) {
+    await this.db.overtimePayment.updateMany({ where: { paymentMonth: competenceDate(from) }, data: { paymentMonth: competenceDate(to) } });
   }
 
-  async overtimeMonthAt(month: Date) {
-    return (await this.db.overtimeMonth.findFirst({ where: { month }, select: { id: true } }))?.id ?? null;
+  async overtimeMonthAt(month: Competence) {
+    return (await this.db.overtimeMonth.findFirst({ where: { month: competenceDate(month) }, select: { id: true } }))?.id ?? null;
   }
 
-  async deletePaymentsExcept(paymentMonth: Date, keepOvertimeMonthIds: readonly string[]) {
-    return (await this.db.overtimePayment.deleteMany({ where: { paymentMonth, overtimeMonthId: { notIn: [...keepOvertimeMonthIds] } } })).count;
+  async deletePaymentsExcept(paymentMonth: Competence, keepOvertimeMonthIds: readonly string[]) {
+    const where = { paymentMonth: competenceDate(paymentMonth), overtimeMonthId: { notIn: [...keepOvertimeMonthIds] } };
+    return (await this.db.overtimePayment.deleteMany({ where })).count;
   }
 
-  async savePayment(overtimeMonthId: string, paymentMonth: Date, hours: PaymentHours, note: string) {
+  async savePayment(overtimeMonthId: string, month: Competence, paid: Record<OvertimePayKind, Hours>, note: string) {
+    const paymentMonth = competenceDate(month);
+    const hours = { hours50: centsToDecimal(paid.OVERTIME_50), hours75: centsToDecimal(paid.OVERTIME_75), hours100: centsToDecimal(paid.OVERTIME_100) };
     const existing = await this.db.overtimePayment.findFirst({ where: { overtimeMonthId, paymentMonth }, select: { id: true } });
 
     if (existing) {
@@ -149,7 +165,8 @@ export class PrismaIncomeRepository implements IncomeRepository {
     }
   }
 
-  async saveHourRecord(monthId: string, kind: HourKind, data: { paidHours: string; paidAmount: string; note: string }) {
+  async saveHourRecord(monthId: string, kind: HourKind, paid: { paidHours: Hours; paidAmount: Cents; note: string }) {
+    const data = { paidHours: centsToDecimal(paid.paidHours), paidAmount: centsToDecimal(paid.paidAmount), note: paid.note };
     const existing = await this.db.incomeHourRecord.findFirst({ where: { incomeMonthId: monthId, kind }, select: { id: true } });
 
     if (existing) {
@@ -201,7 +218,7 @@ export class PrismaIncomeRepository implements IncomeRepository {
       hourRecords: hourRecords.map(({ paidHours, paidAmount, ...record }) => ({ ...record, paidHours: text(paidHours), paidAmount: text(paidAmount) })),
     };
 
-    return { bundle: { ...bundle, month: month.month, detail: bundle } as unknown as DeletedMonthBundle, files: documents };
+    return { bundle: { month: competenceOf(month.month), detail: bundle } as DeletedMonthBundle, files: documents };
   }
 
   async restoreMonth(stored: DeletedMonthBundle) {

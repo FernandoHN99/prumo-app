@@ -33,24 +33,27 @@ const WRITE_INTRO =
 const WRITE_RULES = [
   "ESCRITA: as ferramentas de escrita aplicam as mesmas regras e validações das telas do app (competência fechada não edita, rateio soma 100%, etc.); a mensagem de erro explica o que corrigir.",
   "Antes de gravar, leia o estado atual com consultar_tabela e use os ids reais (competência, posição, conta, ativo). Pergunte ao usuário o que ele não disse (valores, datas, conta): nunca invente.",
-  "Gravações que apagam (posições, movimentações, lançamentos e pessoas de Gastos familiares, meses de Renda e de horas extras, doses e remédios, registros da Dieta), liquidam ou fecham competência funcionam em DUAS ETAPAS: a primeira chamada NÃO grava; devolve um resumo e um codigo_de_confirmacao. Mostre o resumo ao usuário e só repita a chamada, com os mesmos argumentos e confirmacao=<código>, depois do 'sim' dele. O código vale 10 minutos e só para aqueles argumentos.",
+  "Gravações que apagam (posições, movimentações, lançamentos e pessoas de Gastos familiares, meses de Renda e de horas extras, PDFs de holerite, doses e remédios, registros da Dieta), liquidam ou fecham competência funcionam em DUAS ETAPAS: a primeira chamada NÃO grava; devolve um resumo e um codigo_de_confirmacao. Mostre o resumo ao usuário e só repita a chamada, com os mesmos argumentos e confirmacao=<código>, depois do 'sim' dele. O código vale 10 minutos e só para aqueles argumentos. Importar a folha de horas também tem duas etapas: na segunda, envie o mesmo arquivo de novo (15 minutos).",
   "Gastos familiares (exige a concessão da área): a competência é o mês 'AAAA-MM'; o valor é sempre positivo e o tipo diz quem deve (RECEIVABLE: a pessoa deve ao usuário; PAYABLE: o usuário deve à pessoa). Ao criar um lançamento gere um UUID novo em requestId para cada pedido do usuário; se a conexão falhar, reenvie o MESMO requestId e nada duplica.",
-  "Renda e horas extras (exigem a concessão da área): o mês de Renda é único por competência 'AAAA-MM'; para corrigir um mês já lançado use o id dele e reenvie a lista inteira de holerites e de entradas (o que não vier é removido). As horas pagas só entram de meses de trabalho já declarados em salvar_hora_extra. Ao lançar mês ou declarar horas gere um UUID novo em requestId para cada pedido do usuário; se a conexão falhar, reenvie o MESMO requestId. O holerite linha a linha fica em income_statements e income_statement_lines: se o usuário mandar o PDF na conversa, transcreva-o com salvar_holerite_detalhado (num mês já lançado), sem nome, CPF ou conta. O arquivo PDF em si não é anexado nem lido por aqui.",
+  "Renda e horas extras (exigem a concessão da área): o mês de Renda é único por competência 'AAAA-MM'; para corrigir um mês já lançado use o id dele e reenvie a lista inteira de holerites e de entradas (o que não vier é removido). As horas pagas só entram de meses de trabalho já declarados em salvar_hora_extra. Ao lançar mês ou declarar horas gere um UUID novo em requestId para cada pedido do usuário; se a conexão falhar, reenvie o MESMO requestId. O holerite linha a linha fica em income_statements e income_statement_lines: se o usuário mandar o PDF na conversa, transcreva-o com salvar_holerite_detalhado (num mês já lançado), sem nome, CPF ou conta. O PDF em si se guarda com enviar_pdf_holerite e sai com apagar_pdf_holerite. A folha de horas .xlsx entra com importar_folha_horas (resumo primeiro; grava só depois do sim do usuário), e o tipo de um dia dela se troca com corrigir_dias_folha.",
   "Saúde (exige a área ligada): registrar_doses grava até 200 doses por chamada, cada uma com um requestId novo (reenvie o mesmo se a conexão falhar); takenAt em hora de São Paulo ('AAAA-MM-DDTHH:mm') ou com fuso; sem amount vale a dose padrão do remédio. Nunca invente datas, horas ou motivos: pergunte ao usuário.",
-  "Dieta (exige a área ligada): para criar, gere um UUID novo em requestId (reenvie o mesmo se a conexão falhar); para alterar, envie o id e só os campos que mudam. Ao receber o PDF de uma dieta, cadastre com salvar_dieta e já preencha as calorias e os macros de cada alimento, com a fonte (a ordem das fontes está na descrição da ferramenta). Fotos e o arquivo PDF se enviam pela tela.",
+  "Dieta (exige a área ligada): para criar, gere um UUID novo em requestId (reenvie o mesmo se a conexão falhar); para alterar, envie o id e só os campos que mudam. Ao receber o PDF de uma dieta, cadastre com salvar_dieta e já preencha as calorias e os macros de cada alimento, com a fonte (a ordem das fontes está na descrição da ferramenta). Se o usuário mandar as fotos do check-in, guarde-as com enviar_foto_dieta (uma por chamada, depois de salvar_checkin), e o arquivo PDF da dieta com enviar_pdf_dieta. As duas aceitam o anexo da conversa ou, sem ele, devolvem como enviar e o link da tela.",
   "Cada gravação devolve 'mudancas' com o antes e o depois. Não existe desfazer pelo MCP: para reverter, aplique a operação inversa (por exemplo, apagar o aporte lançado por engano). Se uma chamada de escrita falhar por conexão, confira com consultar_tabela se ela já foi feita antes de repetir.",
 ];
 
 const SHARED_LINES = [
   "Comece por listar_tabelas: ela mostra as áreas, as tabelas, as colunas e o total de linhas.",
   "Investimentos: a carteira é mensal. portfolio_months são as competências (dia 1 do mês; DRAFT = aberto, REVIEWED = fechado); cada linha de positions pertence a uma competência e traz o valor em reais (totalBrl); position_transactions são aportes, retiradas e rendimentos; target_plans e allocation_targets são as metas de alocação.",
-  "Para os números exatos das telas (patrimônio, variações, rendimento, alocação contra metas), prefira visao_geral_investimentos e alocacao_vs_metas a recalcular por consulta.",
+  "Para os números exatos das telas (patrimônio, variações, rendimento, alocação contra metas), prefira visao_geral_investimentos e alocacao_vs_metas a recalcular por consulta. Para uma posição (rendimento, preço médio, dólar, histórico), use detalhe_posicao; para escolher um título do Tesouro, listar_titulos_tesouro.",
+  "Renda e horas extras (exigem a área ligada): para entradas, saídas, médias e balanço do ano, use resumo_renda; para horas pagas, em aberto e prazos, resumo_horas_extras.",
+  "Calculadoras (cada uma exige a própria área): calcular_clt_pj e calcular_dieta só fazem a conta com o que o usuário disser; não leem nem gravam os dados dele.",
   "Projeção (quanto o patrimônio pode valer, ou quando chega a um valor): use projecao_patrimonio em vez de calcular. É uma estimativa.",
   "Previdência (exige a área ligada): para o limite do PGBL, quanto falta aportar e a renda tributável do ano, use resumo_previdencia. A renda conta no ano em que é recebida (o holerite de um mês no mês seguinte; férias no mês do pagamento): somar income_payslips pelo mês trabalhado dá outro número.",
   "Dinheiro vem como texto decimal em reais (ex.: '1234.50'); datas em ISO 8601; competências são o dia 1 do mês. Gastos familiares guardam o valor sempre positivo e o sinal vem do tipo (RECEIVABLE a receber, PAYABLE a pagar).",
   "Em income_months, as colunas net_income e meal_voucher estão sem uso (o líquido é de cada holerite, em income_payslips).",
   "Saúde (exige a área ligada): medications são os remédios (dose padrão e unidade) e medication_doses as doses tomadas; takenAt é UTC e o dia do usuário é o de São Paulo. Para quanto o usuário tomou por dia ou por mês, use resumo_remedios.",
   "Dieta (exige a área ligada): para calorias, macros, peso e como foi cada período, use resumo_dieta (o usuário se refere ao check-in pelo número, como #31); para as refeições de uma dieta, detalhe_dieta. Um check-in abre um período até o próximo, e o relato do seguinte conta como ele foi. Os números de cada alimento ficam gravados no app, com a fonte: não os recalcule.",
+  "Treinos (exige a área ligada, só leitura): gasto de calorias e treinos vindos da Garmin; use resumo_treinos para as médias por semana. O gasto total do dia já inclui os treinos, e a caloria da dieta é a planejada, não a ingerida.",
   "Use limite e deslocamento para paginar. Não invente dados: se uma tabela não tiver o que falta, diga.",
 ];
 
@@ -92,7 +95,7 @@ function toolsList(scope: string) {
         openWorldHint: false,
       },
       securitySchemes,
-      _meta: { securitySchemes },
+      _meta: { securitySchemes, ...(tool.fileParams ? { "openai/fileParams": tool.fileParams } : {}) },
     };
   });
 }
@@ -175,10 +178,13 @@ async function callTool(tool: ToolDefinition, rawArguments: unknown, principal: 
       return textResult(`Argumentos inválidos: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "(raiz)"}: ${issue.message}`).join("; ")}`, true);
     }
 
-    const context = await createToolContext(principal.userId);
+    const context = await createToolContext({ userId: principal.userId, connectionId: principal.connectionId, origin: principal.origin ?? "" });
+
+    let state: string | null = null;
 
     if (writes && needsConfirmation(tool, parsed.data)) {
-      const confirmation = { userId: principal.userId, tool: tool.name, args: parsed.data };
+      state = (await tool.confirmationState?.(parsed.data as never, context)) ?? null;
+      const confirmation = { userId: principal.userId, tool: tool.name, args: state === null ? parsed.data : { ...(parsed.data as object), __estado: state } };
       const supplied = (parsed.data as { confirmacao?: string }).confirmacao;
 
       if (!supplied) {
@@ -205,14 +211,14 @@ async function callTool(tool: ToolDefinition, rawArguments: unknown, principal: 
       if (!readConfirmationCode(supplied, confirmation, process.env.BETTER_AUTH_SECRET)) {
         log({ erro: "confirmacao" });
         return textResult(
-          "Código de confirmação inválido, vencido ou de outros argumentos. Chame a ferramenta sem 'confirmacao' para receber um resumo e um código novo.",
+          "Código de confirmação inválido, vencido, de outros argumentos ou de algo que mudou desde o resumo. Chame a ferramenta sem 'confirmacao' para receber um resumo e um código novo.",
           true,
         );
       }
     }
 
-    const output = await tool.run(parsed.data as never, context);
-    log({ tabela: output.table, linhas: output.rows, ...(writes ? { etapa: "execucao" } : {}) });
+    const output = await tool.run(parsed.data as never, context, state);
+    log({ tabela: output.table, linhas: output.rows, ...(writes ? { etapa: output.stage ?? "execucao" } : {}) });
     return textResult(fit(output.payload));
   } catch (error) {
     if (error instanceof ToolInputError || error instanceof QueryError) {

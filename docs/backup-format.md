@@ -20,6 +20,7 @@ compartilhadas dos símbolos dele ([spec 051](../.ai/specs/051-shared-automatic-
 | `src/modules/backup/application/backup.ts` | leitura e gravação: `TABLE_SPECS` liga cada tabela ao modelo do Prisma; `UPGRADES` converte arquivos antigos |
 | `src/app/api/backup/` | download (`GET`) e restauração em dois passos (`POST`, `check` e `apply`) |
 | `src/modules/backup/domain/full-backup-format.ts` | o arquivo completo (envelope), o descritor das áreas e o reconhecimento do arquivo escolhido |
+| `src/modules/backup/domain/backup-groups.ts`, `backup-selection.ts` | as partes de uma área (arquivo parcial) e o que está marcado nos diálogos |
 | `src/modules/backup/ui/backup-section.tsx` | o backup único da Configuração: exportar com as áreas marcadas e importar com o diálogo por área |
 | `src/modules/backup/ui/backup-client.ts`, `backup-summary.ts` | chamadas às rotas de cada área e o resumo "Hoje × No backup" |
 | `scripts/backup.ts` | os mesmos passos pelo terminal |
@@ -164,7 +165,8 @@ acrescenta `taxable` aos holerites, e a versão 4
   `INCOME_BACKUP_VERSION` no lugar de `BACKUP_VERSION`.
 
 Versões do arquivo de Recebimentos (a restauração aceita as listadas em
-`INCOME_BACKUP_ACCEPTED_VERSIONS`; tabela ausente vale como vazia):
+`INCOME_BACKUP_ACCEPTED_VERSIONS`; só pode faltar a tabela que a versão do arquivo ainda
+não tinha, por `INCOME_BACKUP_TABLE_SINCE`, e ela vale como vazia):
 
 | Versão | Desde | Mudança |
 |---|---|---|
@@ -250,6 +252,27 @@ arquivo só, no formato `prumo-backup-completo` (versão 1):
   área só; as rotas, os scripts (`pnpm backup:*`, `family:backup`, `income:backup`) e os testes seguem como eram. Os
   scripts de restauração também aceitam o arquivo completo e usam a área que lhes cabe (`areaFileOf`).
 
+## Partes de uma área: o arquivo parcial
+
+Desde a [spec 145](../.ai/specs/145-backup-groups-and-files-choice.md), Investimentos, Renda e Dieta se dividem em partes que se exportam e se restauram
+sozinhas (`BACKUP_GROUPS`, `INCOME_BACKUP_GROUPS` e `DIET_BACKUP_GROUPS`, ao lado das tabelas de cada área):
+
+| Área | Partes (chave) | Versão do arquivo parcial |
+|---|---|---|
+| Investimentos | Carteira (`portfolio`), Metas (`targets`) | 6 |
+| Renda | Recebimentos (`income`), Horas extras (`overtime`) | 9 |
+| Dieta | Dietas e alimentos (`plans`), Check-ins e fotos (`checkIns`), Fases e eventos (`phasesAndEvents`) | 3 |
+
+- o arquivo com a área inteira **não mudou**: mesma versão, sem o campo `groups`. O parcial leva `groups` com as chaves, só as tabelas delas e a versão da tabela
+  acima, para um app anterior recusá-lo em vez de tratar o resto como vazio;
+- **a próxima mudança de formato destas áreas pula o número do parcial** (Investimentos vai para 7, Renda para 10, Dieta para 4), com um novo número também para o
+  parcial, e a conferência passa a converter os dois;
+- `GET <rota>?grupos=a,b` exporta só essas partes, e o `POST` da restauração aceita `groups`; sem ele, restaura tudo o que o arquivo traz. Uma parte também sai de um
+  arquivo completo, mesmo antigo; pedir uma que o arquivo não traz é recusado;
+- restaurar uma parte apaga e grava só as tabelas dela, na transação e com os bloqueios de sempre, e confere que nenhuma outra tabela da área perdeu linhas. O registro
+  em `dataImports` é da Carteira; `backup_import_logs.groups` guarda as partes (vazio: a área inteira);
+- uma parte só existe se nenhuma tabela dela aponta para fora: `tests/unit/backup-groups.test.ts` confere pelo `schema.prisma` e falha se uma tabela nova ficar sem parte.
+
 ## Restauração
 
 Desde a [spec 054](../.ai/specs/054-derived-currency-and-single-target-plan.md),
@@ -265,7 +288,7 @@ anteriores que arquivos mais antigos trazem.
    são apagadas: o arquivo só acrescenta as que faltam no mês ou no dia, sem o
    id dele. A restauração confere as contagens das tabelas da carteira e
    acrescenta uma linha em `dataImports`. Qualquer falha desfaz tudo;
-3. um arquivo sem `targetPlans` ganha, depois da restauração, as metas padrão
+3. um arquivo com `targetPlans` vazia ganha, depois da restauração, as metas padrão
    (cada grupo dividido em partes iguais entre as categorias da competência
    mais recente), como um banco novo
    ([spec 048](../.ai/specs/048-default-targets-and-quotes-button.md)). As
@@ -273,7 +296,10 @@ anteriores que arquivos mais antigos trazem.
    backup.
 
 A conferência recusa outro formato, versão mais nova que a do app e tabela ou
-campo desconhecido. Tabela ausente vale como vazia. Um arquivo de versão
+campo desconhecido. Recusa também o arquivo **sem uma das tabelas** da carteira, em vez de
+tratá-la como vazia, porque a restauração substitui tudo e apagaria os dados dela ([spec 145](../.ai/specs/145-backup-groups-and-files-choice.md));
+as cotações de todos podem faltar, porque só são completadas. Vale igual em Gastos
+familiares, Renda, Saúde e Dieta. Um arquivo de versão
 anterior passa pelos passos de `UPGRADES` até a versão atual antes de ser
 conferido.
 
@@ -298,7 +324,7 @@ posições, previstas no [backlog](../.ai/context/backlog.md).
    ou `prisma migrate dev --create-only` num schema de teste).
 2. **Tabelas**: tabela nova da carteira entra em `BACKUP_TABLES`, na posição certa da
    ordem de gravação e com `shared` quando é de todos os usuários, e em
-   `TABLE_SPECS`, com o modelo, a tabela do banco, o
+   `BACKUP_GROUPS` (uma das partes) e `TABLE_SPECS`, com o modelo, a tabela do banco, o
    `Prisma.<Modelo>ScalarFieldEnum`, os campos fora do arquivo em `omit` (o
    `userId` das tabelas da carteira), as chaves estrangeiras para outras
    tabelas do arquivo em `references`, os campos BigInt em `bigints` e os Json
@@ -363,5 +389,19 @@ Desde a [spec 138](../.ai/specs/138-backup-with-files.md), exportar com fotos da
 - `dieta/fotos/`, `dieta/pdfs/` e `renda/holerites/`: cada arquivo com um nome legível que termina no id do dado. Só o id importa na volta: dá para abrir, olhar e
   compactar de novo, desde que os nomes fiquem.
 
+As fotos e os PDFs são opcionais nos dois sentidos (spec 145). Exportar sem eles gera o `.json` e não baixa nenhum; importar sem eles não envia nenhum e usa os que já
+estão guardados na conta, com o aviso de quantos não voltam.
+
 O formato e a versão de cada área não mudam. Uma área nova com arquivos entra em `filesOfArea` (`src/modules/backup/domain/backup-files.ts`) e em
 `src/modules/backup/application/backup-files.ts`.
+
+## Treinos: arquivo próprio
+
+Desde a [spec 144](../.ai/specs/144-health-training-garmin.md), os Treinos têm o arquivo `prumo-treinos`, versão 1, e entram no arquivo completo
+(`BACKUP_AREAS`, área `training`):
+
+- código em `src/modules/training/domain/training-backup-format.ts` e `application/training-backup.ts`; rotas `GET /api/treinos/backup` e
+  `POST /api/treinos/backup/restore` (`mode: "check" | "apply"`), só com a área ligada;
+- tabelas: `trainingDays` e `trainingActivities`, sem id e sem `userId` (a identidade é o dia e o id da atividade na Garmin);
+- conferência estrita, inteira antes de gravar; restaurar substitui só os Treinos do usuário, numa transação;
+- uma mudança nas tabelas `training_*` segue o roteiro acima, com `TRAINING_BACKUP_VERSION`.

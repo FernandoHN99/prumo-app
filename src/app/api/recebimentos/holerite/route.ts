@@ -1,11 +1,8 @@
 import { rejectForeignRequest } from "@/lib/same-origin-request";
 import { rejectWithoutModule } from "@/modules/access/application/module-access";
-import { storePayslipPdf, type StoredDocument } from "@/modules/income/application/income-documents";
+import { isPayslipPdf, MAX_PAYSLIP_PDF_BYTES, storePayslipPdf, type StoredDocument } from "@/modules/income/application/income-documents";
 
 export const dynamic = "force-dynamic";
-
-/** O limite do PDF de um holerite anexado. */
-export const MAX_PAYSLIP_PDF_BYTES = 2 * 1024 * 1024;
 
 /** O PDF vai em base64 dentro de um JSON, para a rota exigir a mesma origem das demais. */
 const MAX_BASE64_CHARS = Math.ceil((MAX_PAYSLIP_PDF_BYTES * 4) / 3) + 16;
@@ -37,7 +34,7 @@ export async function POST(request: Request) {
 
   const bytes = new Uint8Array(Buffer.from(data, "base64"));
 
-  if (bytes.length === 0 || bytes.length > MAX_PAYSLIP_PDF_BYTES || Buffer.from(bytes.subarray(0, 5)).toString("latin1") !== "%PDF-") {
+  if (!isPayslipPdf(bytes)) {
     return fail("O arquivo precisa ser um PDF de até 2 MB.", 422);
   }
 

@@ -7,7 +7,7 @@ import type { DietCheckInView, DietPeriod, DietPeriodDetail, DietPlanDetail } fr
 import { formatDateLong, formatDateShort } from "@/modules/diet/domain/dates";
 import { dietsOfPeriod } from "@/modules/diet/domain/periods";
 import { checkInName, EVENT_CATEGORY_LABELS, formatKcal, formatKg, formatOneDecimal, formatPeriod, formatSignedGrams, formatSignedKg, HUNGER_LABELS, planFileUrl } from "@/modules/diet/ui/diet-format";
-import { EventActions, PlanManageButtons } from "@/modules/diet/ui/diet-manage";
+import { CheckInPhotosButton, EventActions, PlanManageButtons } from "@/modules/diet/ui/diet-manage";
 import { DayTypeTiles } from "@/modules/diet/ui/diet-summary";
 import { PhotoComparison } from "@/modules/diet/ui/photo-comparison";
 import { PlanDetailsButton } from "@/modules/diet/ui/plan-details";
@@ -84,7 +84,10 @@ export function CheckInView({ detail }: { detail: DietPeriodDetail }) {
       </div>
 
       <section aria-label="Fotos" className="premium-panel mt-6 rounded-[24px] p-5 sm:p-7">
-        <h2 className="mb-4 text-base font-semibold tracking-[-0.025em]">Shape no começo e no fim</h2>
+        <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-base font-semibold tracking-[-0.025em]">Shape no começo e no fim</h2>
+          <CheckInPhotosButton checkIn={period.checkIn} />
+        </header>
         <PhotoComparison
           left={{ title: "Começo", photos: period.photosStart }}
           right={{ title: "Fim", photos: period.photosEnd, empty: period.current ? "no próximo check-in" : "sem fotos" }}

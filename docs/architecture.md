@@ -171,8 +171,8 @@ Decisão do usuário: é o padrão de **todo código novo e de cada área migrad
 
 | Onde | O quê |
 |---|---|
-| `src/core/` | Primitivas comuns: `Either` (`left` erro esperado, `right` sucesso), `UseCaseError`, `UnitOfWork`, `Clock` |
-| `src/modules/<área>/domain/` | Entidades em classe (`PortfolioMonth.restore`, métodos que guardam as regras) e funções puras; sem Prisma, sem `next` |
+| `src/core/` | Primitivas comuns: `Either` (`left` erro esperado, `right` sucesso), `UseCaseError`, `UnitOfWork`, `Clock`; `entities/` (`UniqueEntityId`, `Entity`, `AggregateRoot`, `WatchedList`) e `events/` (`DomainEvents`, `runWithDomainEvents`) |
+| `src/modules/<área>/domain/` | Entidades e agregados em classe (`PortfolioMonth`, `IncomeMonth`, `OvertimeMonth`, métodos que guardam as regras), eventos de domínio (`domain/events/`) e funções puras; sem Prisma, sem `next` |
 | `src/modules/<área>/application/ports/` | Portas: `interface` do que o caso de uso precisa (repositórios, provedores), sem dizer como |
 | `src/modules/<área>/application/use-cases/` | Casos de uso em classe, dependências pelo construtor, um `execute()` que devolve `Either` |
 | `src/modules/<área>/infrastructure/prisma/` | Adaptadores das portas (`Prisma<Nome>Repository implements <Nome>Repository`), mappers e a unidade de trabalho sobre `$transaction` |
@@ -194,6 +194,13 @@ Regras:
   inesperada continua como exceção.
 - Teste unitário do caso de uso com os adaptadores em memória; teste de integração do adaptador do Prisma no schema
   `teste`.
+- As portas falam no formato do domínio (entidades, competências, centavos); a tradução para o banco é do mapper do
+  adaptador (`<Nome>Mapper.toDomain` / `toPrisma`). Filhos de um agregado que entram e saem ficam numa `WatchedList`, e o
+  repositório grava só a diferença.
+- Um fato do domínio (`MonthClosedEvent`) é registrado pelo agregado e publicado **depois do commit**: o repositório
+  entrega o agregado gravado à unidade de trabalho (`track`), que publica com `runWithDomainEvents` ou descarta no
+  rollback. Quem reage é um assinante (`EventHandler`) montado na composição, como `OnMonthClosed` em
+  `src/modules/notifications`; uma falha dele é registrada e não desfaz a gravação.
 
 O código anterior segue como está até a sua fase da [spec 142](../.ai/specs/142-clean-architecture-study.md).
 
@@ -258,10 +265,11 @@ mais depende dela.
 | Renda: Horas extras | horas lançadas, pagamentos, regras, o bruto e as linhas de horas dos holerites | só as regras; o resto entra pelo formulário "Lançar mês", que a linha também abre | `INCOME` |
 | Gastos familiares | pessoas, séries e lançamentos | os mesmos | `FAMILY_EXPENSES` |
 | Saúde: Remédios | remédios e doses do usuário (o dia é o de São Paulo) | os mesmos | `HEALTH` |
+| Saúde: Treinos ([spec 144](../.ai/specs/144-health-training-garmin.md)) | dias e treinos do usuário e, com `DIET` ligada, a caloria planejada das dietas | nada nas telas; quem grava é o `pnpm garmin:sync` (lê o MCP da Garmin no Mac) e a restauração de backup | `TRAINING` |
 | CLT × PJ | nada no servidor (tabelas de 2026 no código; rascunho no navegador) | nada | `CLT_PJ` |
 | Calculadora de dieta | nada no servidor (coeficientes no código; rascunho no navegador, por conta) | nada | `DIET_CALCULATOR` |
 | Configuração | todas as áreas da conta, para o backup; conexões do MCP | restauração de backup, conexões do MCP e o botão Sair | cada área conforme a concessão |
-| MCP (`/api/mcp`) | Investimentos (com a Projeção), Previdência, Gastos familiares, Renda e Saúde | as mesmas áreas, menos a Previdência e a Projeção (só leitura), pela mesma camada `application/` das telas | a da área, conferida em cada chamada |
+| MCP (`/api/mcp`) | Investimentos (com a Projeção), Previdência, Gastos familiares, Renda, Saúde, Dieta e Treinos | as mesmas áreas, menos a Previdência, a Projeção e os Treinos (só leitura), pela mesma camada `application/` das telas | a da área, conferida em cada chamada |
 | Job de cotações (Neon) | os símbolos de todas as carteiras, Banco Central | cotações, CDI, Selic e a reprecificação do mês corrente de cada usuário | fora do app |
 
 Fios que ligam as telas:

@@ -1,6 +1,7 @@
 import { rejectWithoutModule } from "@/modules/access/application/module-access";
 import { exportDietBackup } from "@/modules/diet/application/diet-backup";
-import { dietBackupFileName } from "@/modules/diet/domain/diet-backup-format";
+import { requestedGroups } from "@/modules/backup/domain/backup-groups";
+import { DIET_BACKUP_GROUPS, dietBackupFileName } from "@/modules/diet/domain/diet-backup-format";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,14 @@ export async function GET(request: Request) {
     return rejection;
   }
 
-  const backup = await exportDietBackup().catch((error: unknown) => {
+  // `?grupos=` traz só algumas partes da área (spec 145).
+  const groups = requestedGroups(DIET_BACKUP_GROUPS, request.url);
+
+  if (groups === null) {
+    return Response.json({ message: "O pedido traz uma parte que esta área não tem." }, { status: 400 });
+  }
+
+  const backup = await exportDietBackup(new Date(), groups).catch((error: unknown) => {
     console.error("Falha ao exportar a Dieta.", error instanceof Error ? error.name : "erro");
     return null;
   });

@@ -4,8 +4,6 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 
-import ExcelJS from "exceljs";
-
 import { databaseSchema, getPrismaClient } from "@/lib/prisma";
 import { runAsUser } from "@/lib/user-db";
 import { ModuleAccessError } from "@/modules/access/application/module-access";
@@ -13,8 +11,10 @@ import { getOvertimeView, getWorkMonthsForPayment, type OvertimeMonthView } from
 import { exportIncomeBackup, IncomeBackupValidationError, previewIncomeBackup, restoreIncomeBackup } from "@/modules/income/application/income-backup";
 import { createIncomeMonth, IncomeEditError, type IncomeMonthInput } from "@/modules/income/application/income-editing";
 import { deleteOvertimeMonth, saveOvertimeEntry, saveOvertimeRules, undoOvertimeChange, type EntryInput, type RuleInput } from "@/modules/income/application/overtime-editing";
-import { applyOvertimeImport, previewOvertimeImport, type TimesheetFile } from "@/modules/income/application/overtime-import";
+import { applyOvertimeImport, previewOvertimeImport } from "@/modules/income/application/overtime-import";
 import { totalsFromDays } from "@/modules/income/domain/overtime";
+
+import { timesheet } from "../support/timesheet";
 
 // Spec 098, no banco: só roda no schema descartável `teste`
 // (pnpm db:test-schema create teste). As folhas são geradas aqui
@@ -44,26 +44,6 @@ after(async () => {
   await prisma.user.deleteMany({ where: { id: { in: [owner, other, stranger] } } });
   await prisma.$disconnect();
 });
-
-const WEEKDAYS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
-
-/** Uma folha .xlsx como as do usuário. `yearOffset` arrasta o ano das datas, como no erro real. */
-async function timesheet(name: string, start: string, hours: number[], { yearOffset = 0, sheetName = "Versão Dividida" } = {}): Promise<TimesheetFile> {
-  const workbook = new ExcelJS.Workbook();
-  const sheet = workbook.addWorksheet(sheetName);
-  sheet.getCell("D1").value = "Fulano";
-  sheet.getCell("A4").value = "Monthly Status Report";
-  sheet.getRow(7).values = ["Date", "Week Day", "Worked", "Activities", "Project 1", "Hours"];
-  hours.forEach((value, index) => {
-    const date = new Date(`${start}T00:00:00.000Z`);
-    date.setUTCDate(date.getUTCDate() + index);
-    const written = new Date(date);
-    written.setUTCFullYear(written.getUTCFullYear() + (index > 0 ? yearOffset : 0));
-    sheet.getRow(8 + index).values = [written, WEEKDAYS[date.getUTCDay()], { formula: `IF(F${8 + index}<>0,"Yes","No")` }, value ? "Atividade" : "-", "Cliente Exemplo", value];
-  });
-  sheet.getRow(8 + hours.length).values = ["Total", null, null, null, "-", { formula: `SUM(F8:F${7 + hours.length})` }];
-  return { name, data: new Uint8Array(await workbook.xlsx.writeBuffer()) };
-}
 
 // 21/02 a 21/03/2026, com as horas da folha real de março (34 h a mais).
 const MARCH = [0, 11, 8, 8, 8, 8, 8, 0, 0, 9, 12, 16, 8, 8, 0, 0, 11, 8, 8, 8, 8, 0, 0, 8, 8, 10, 13, 8, 0];

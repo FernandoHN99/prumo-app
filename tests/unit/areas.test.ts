@@ -138,7 +138,7 @@ test("a entrada / leva à primeira tela da primeira área ligada, ou à Configur
 });
 
 test("o catálogo da Configuração cobre toda concessão, sem repetir, e a conta nova traz a base antiga", () => {
-  assert.deepEqual([...AREA_MODULES_ALL].sort(), ["CLT_PJ", "DIET", "DIET_CALCULATOR", "FAMILY_EXPENSES", "HEALTH", "INCOME", "INVESTMENTS", "PENSION"]);
+  assert.deepEqual([...AREA_MODULES_ALL].sort(), ["CLT_PJ", "DIET", "DIET_CALCULATOR", "FAMILY_EXPENSES", "HEALTH", "INCOME", "INVESTMENTS", "PENSION", "TRAINING"]);
   assert.equal(new Set(AREA_MODULES_ALL).size, AREA_MODULES_ALL.length);
   assert.deepEqual([...DEFAULT_MODULES].sort(), ["CLT_PJ", "DIET_CALCULATOR", "INVESTMENTS"]);
   assert.equal(AREA_TOGGLES.find((toggle) => toggle.module === "PENSION")?.requires, "INVESTMENTS");

@@ -28,6 +28,8 @@
     "income:overtime": "tsx scripts/income.ts overtime",
     "diet:import": "tsx scripts/diet-import.ts",
     "quotes:sync": "tsx scripts/quotes-sync.ts",
+    "garmin:sync": "tsx scripts/garmin-sync.ts",
+    "garmin:schedule": "tsx scripts/garmin-schedule.ts",
     "jobs:build": "node jobs/neon/build.mjs",
     "postinstall": "prisma generate",
     "prepare": "git config core.hooksPath .githooks 2>/dev/null || true"

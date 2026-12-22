@@ -15,7 +15,7 @@ ela consulta sob demanda.
 
 Os plugins não são alterados; as divergências são resolvidas aqui e na
 skill. A autonomia vale para decisões técnicas seguras e reversíveis dentro do
-escopo pedido. Ela **não** autoriza commit, push, merge, publicação, alteração
+escopo pedido. Ela **não** autoriza commit, merge, publicação, alteração
 em produção, ação destrutiva nem contratação ou ativação de serviço pago.
 Também não se usa `reset`, `stash`, `clean` ou troca de branch para
 "organizar" a árvore: ela costuma ter trabalho de outra tarefa não commitado.
@@ -239,7 +239,7 @@ O que a skill pede por padrão e o que vale neste projeto:
 | --- | --- |
 | Brainstorming grava um documento em `docs/superpowers/specs/` e o comita; "nada é construído antes da aprovação" | A spec vai para `.ai/specs/NNN-*.md`, sem commit. Média, grande ou sensível exige aprovação explícita do plano; aprovação já dada vale. Trivial e pequena sem impacto sensível seguem sem aprovação formal |
 | Writing-plans grava em `docs/superpowers/plans/`, com passos "Commit", e pergunta o modo de execução | O plano é a seção "Plano" da spec. Sem passos de commit. O modo de execução é decisão sua, pelo tamanho |
-| Using-git-worktrees cria uma worktree | Só para trabalho paralelo que disputaria arquivos. Ela parte do `HEAD` e **não leva alterações não commitadas** |
+| Using-git-worktrees cria uma worktree | Toda tarefa que edita arquivos tem o seu worktree, criado a partir da `dev` ([Branches](git-workflow.md#branches)). Ele **não leva alterações não commitadas** da pasta principal |
 | Finishing-a-development-branch oferece merge, PR, push e limpeza | Não executar. Entregar como em "Entrega" e pedir aprovação do commit |
 | Subagent-driven e executing-plans: fazem commits por tarefa e geram o pacote de revisão com `review-package BASE HEAD` (exige um intervalo de commits) | Sem commit por tarefa. O pacote de revisão é montado como em "Pacote de revisão sem commit", abaixo. O ledger em `.superpowers/sdd/` é ignorado pelo Git |
 | Requesting-code-review usa `BASE_SHA`/`HEAD_SHA` | O mesmo pacote: entregue o diff ao revisor, não o histórico da sessão |
@@ -409,8 +409,8 @@ Pedido do usuário (2026-12-12 e 13): **um usuário só, o mesmo para ele e para
   `.env.test`.
 - Dado suspeito no material de origem (quantidade fora do padrão, PDF que se contradiz) se pergunta ao usuário, com o que muda em cada opção; não se
   corrige em silêncio.
-- Trabalho pronto e conferido vai para a `dev` local (commit e merge, sem push), para o usuário testar em `localhost:3000`, e a
-  branch e o worktree da tarefa são apagados: fica só a `dev`. Push, publicação e produção seguem pedindo aprovação.
+- O usuário testa no servidor do worktree da tarefa. Autorizado o commit na `dev`, a cascata segue até a produção sem nova pergunta
+  ([Aprovação](git-workflow.md#aprovação-do-usuário)); a branch e o worktree da tarefa são apagados: fica só a `dev`.
 
 ### Imagens e PDFs no ambiente local
 
@@ -447,6 +447,7 @@ Só em rede de confiança e só quando o usuário pedir: é HTTP, e quem estiver
 | `resend-falso` + `senha-teste` | 4020 + 3130 | Redefinição de senha com Resend simulado, schema `teste` (spec 106) |
 | `mcp-teste` | 3140 | MCP (leitura e escrita) e consentimento OAuth, schema `teste` (specs 109 e 111) |
 | `saude-teste` | 3150 | Saúde › Remédios, schema `teste`; o usuário de teste tem a concessão `HEALTH` (spec 120) |
+| worktree de tarefa | 3200 em diante | Fora do `launch.json`: validação do usuário antes do merge na `dev`, subida no próprio worktree ([new-task](../.agents/skills/new-task/SKILL.md), seção 7) |
 
 **Só existem dois schemas:** `public` (os dados reais; ninguém testa nele) e
 `teste` (todos os servidores acima, os testes de integração e os e2e que

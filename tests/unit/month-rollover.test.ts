@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { fixedClock } from "@/core/clock";
+import { UniqueEntityId } from "@/core/entities/unique-entity-id";
 import { RollMonthsUseCase } from "@/modules/portfolio/application/use-cases/roll-months";
 import { AcknowledgeRolloverNoticeUseCase, GetRolloverNoticeUseCase } from "@/modules/portfolio/application/use-cases/rollover-notice";
 import { monthsToCreate, pickClosingQuotes } from "@/modules/portfolio/domain/month-closing";
@@ -60,15 +61,16 @@ test("cotação de fechamento: a última até o último dia, nunca depois", () =
 });
 
 test("entidade: o job fecha só o rascunho passado que nunca foi fechado", () => {
-  const props = { id: "m", referenceDate: day("2026-11-01"), autoCreatedAt: null, creationNoticeSeenAt: null };
+  const props = { ownerId: "user-1", referenceDate: day("2026-11-01"), autoCreatedAt: null, creationNoticeSeenAt: null };
+  const id = new UniqueEntityId("m");
   const current = day("2026-12-01");
-  assert.equal(PortfolioMonth.restore({ ...props, status: "DRAFT", closedAt: null }).isPendingAutoClose(current), true);
+  assert.equal(PortfolioMonth.restore({ ...props, status: "DRAFT", closedAt: null }, id).isPendingAutoClose(current), true);
   // Reaberto à mão: já tem a data do primeiro fechamento.
-  assert.equal(PortfolioMonth.restore({ ...props, status: "DRAFT", closedAt: day("2026-12-02") }).isPendingAutoClose(current), false);
-  assert.equal(PortfolioMonth.restore({ ...props, status: "DRAFT", closedAt: null }).isPendingAutoClose(day("2026-11-01")), false);
+  assert.equal(PortfolioMonth.restore({ ...props, status: "DRAFT", closedAt: day("2026-12-02") }, id).isPendingAutoClose(current), false);
+  assert.equal(PortfolioMonth.restore({ ...props, status: "DRAFT", closedAt: null }, id).isPendingAutoClose(day("2026-11-01")), false);
 
-  const month = PortfolioMonth.restore({ ...props, status: "DRAFT", closedAt: day("2026-12-02") });
-  month.close(day("2026-12-09"));
+  const month = PortfolioMonth.restore({ ...props, status: "DRAFT", closedAt: day("2026-12-02") }, id);
+  month.close(day("2026-12-09"), "user");
   assert.equal(month.closedAt?.getTime(), day("2026-12-02").getTime());
 });
 

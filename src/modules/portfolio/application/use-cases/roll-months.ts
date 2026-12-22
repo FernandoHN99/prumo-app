@@ -60,10 +60,10 @@ export class RollMonthsUseCase {
       }
 
       const created: GeneratedMonthView[] = [];
-      let source = (await months.findById(latest.id)) ?? latest;
+      let source = (await months.findById(latest.id.toString())) ?? latest;
 
       for (const target of missing) {
-        const generated = await months.createFrom(source, target, { today, automatic, at: now });
+        const generated = await this.openNext(repositories, source, target, { today, autoCreatedAt: automatic ? now : null });
         const isCurrent = target.getTime() === currentMonth.getTime();
         created.push({ ...generated.view, isCurrent });
 
@@ -83,6 +83,47 @@ export class RollMonthsUseCase {
     return right(result);
   }
 
+  /**
+   * Abre `target` a partir de `source` (spec 021): a origem fecha o rendimento automático até o dia 1 do mês novo
+   * (spec 060), as cotações do mês novo saem das da origem e do histórico, e o agregado leva as posições.
+   */
+  private async openNext(
+    { months, positions, quotes }: MonthRolloverRepositories,
+    source: PortfolioMonth,
+    target: Date,
+    { today, autoCreatedAt }: { today: Date; autoCreatedAt: Date | null },
+  ): Promise<OpenedMonth> {
+    await positions.valueIncome(source, target);
+    await months.loadPositions(source);
+
+    const carried = source.positions.getItems().filter((position) => position.carriesOver);
+    const symbols = [...new Set(carried.map((position) => position.quoteSymbol).filter((symbol): symbol is string => Boolean(symbol)))].sort((a, b) =>
+      a.localeCompare(b),
+    );
+    const monthQuotes = await quotes.carryInto(source, target, today, symbols);
+    const usd = monthQuotes.get("USD");
+
+    const month = source.openNext(target, {
+      autoCreatedAt,
+      pricing: (position) => {
+        const quote = position.quoteSymbol ? monthQuotes.get(position.quoteSymbol) : undefined;
+        return { price: quote?.fromHistory ? quote.valueBrl : null, usdRate: usd?.fromHistory ? usd.valueBrl : null };
+      },
+    });
+    await months.create(month);
+
+    return {
+      month,
+      view: {
+        month: toMonthParam(target),
+        sourceMonth: toMonthParam(source.referenceDate),
+        positions: month.positions.getItems().length,
+        quotesFromHistory: symbols.filter((symbol) => monthQuotes.get(symbol)?.fromHistory),
+        carriedQuotes: symbols.filter((symbol) => monthQuotes.has(symbol) && !monthQuotes.get(symbol)?.fromHistory),
+      },
+    };
+  }
+
   /** Fecha um mês pelo último dia (D1): rendimento até o fim do mês e a última cotação até o último dia. */
   private async close({ months, positions, quotes }: MonthRolloverRepositories, month: PortfolioMonth, now: Date) {
     await positions.valueIncome(month, month.nextMonthStart);
@@ -97,7 +138,7 @@ export class RollMonthsUseCase {
       await positions.reprice(month, closing);
     }
 
-    month.close(now);
+    month.close(now, "automatic");
     await months.save(month);
 
     const repriced = new Set(closing.map((quote) => quote.symbol));
@@ -110,6 +151,9 @@ export class RollMonthsUseCase {
     } satisfies ClosedMonthView;
   }
 }
+
+/** Um mês aberto a partir de outro, com o resumo que a tela e o job mostram. */
+type OpenedMonth = { month: PortfolioMonth; view: Omit<GeneratedMonthView, "isCurrent"> };
 
 function sortByDate(months: readonly PortfolioMonth[]) {
   return [...months].sort((left, right) => left.referenceDate.getTime() - right.referenceDate.getTime());

@@ -7,6 +7,7 @@ import { getSessionAccess } from "@/modules/access/application/module-access";
 import { AreasSection } from "@/modules/access/ui/areas-section";
 import { requireSessionUser } from "@/modules/auth/session";
 import { AccountPanel } from "@/modules/auth/ui/account-panel";
+import { listBackupFileTotals } from "@/modules/backup/application/backup-file-totals";
 import { listBackupImports } from "@/modules/backup/application/backup-history";
 import { selectableAreas } from "@/modules/backup/domain/full-backup-format";
 import { BackupSection } from "@/modules/backup/ui/backup-section";
@@ -37,6 +38,7 @@ export default async function SettingsPage({
 
   const user = await requireSessionUser();
   const [access, history] = await Promise.all([getSessionAccess(), listBackupImports()]);
+  const fileTotals = await listBackupFileTotals(access?.access.modules ?? []);
 
   return (
     // Sem a faixa de competências: a Configuração não é de uma competência.
@@ -60,6 +62,7 @@ export default async function SettingsPage({
             key={selectableAreas(access?.access.modules ?? []).join(",")}
             areas={selectableAreas(access?.access.modules ?? [])}
             history={history}
+            fileTotals={fileTotals}
           />
           <div className="space-y-6">
             <ConnectionsSection />

@@ -1,4 +1,8 @@
 import { Decimal } from "@/core/decimal";
+import { UniqueEntityId } from "@/core/entities/unique-entity-id";
+import type { PortfolioMonthsRepository } from "@/modules/portfolio/application/ports/month-rollover";
+import { MonthPosition } from "@/modules/portfolio/domain/month-position";
+import { PortfolioMonth } from "@/modules/portfolio/domain/portfolio-month";
 import type { UnitOfWork } from "@/core/unit-of-work";
 import type {
   AllocationRow,
@@ -92,10 +96,80 @@ export class InMemoryMonthEditUnitOfWork implements UnitOfWork<MonthEditReposito
     }
   }
 
+  /** O mês como agregado sobre os mesmos arrays (spec 142, F7). */
+  private portfolioMonths(): PortfolioMonthsRepository {
+    const store = this.store;
+    const restore = (month: EditableMonth) =>
+      PortfolioMonth.restore(
+        { ownerId: "user-1", referenceDate: month.referenceDate, status: month.status, closedAt: month.closedAt, autoCreatedAt: null, creationNoticeSeenAt: null },
+        new UniqueEntityId(month.id),
+      );
+    const write = (month: PortfolioMonth) => {
+      for (const position of month.positions.getNewItems()) {
+        store.positions.push({
+          id: position.id.toString(),
+          monthId: month.id.toString(),
+          accountId: position.accountId,
+          assetId: position.assetId,
+          quantity: position.quantity,
+          openingQuantity: position.openingQuantity,
+          calculationStartDate: position.calculationStartDate,
+          unitPriceBrl: position.unitPriceBrl,
+          exchangeRateBrl: position.exchangeRateBrl,
+          totalBrl: position.totalBrl,
+          strategy: position.strategy,
+          allocations: [...position.allocations],
+        });
+      }
+    };
+
+    return {
+      lockRollover: async () => undefined,
+      lock: async () => undefined,
+      findLatest: unused("portfolioMonths.findLatest"),
+      findPendingAutoClose: unused("portfolioMonths.findPendingAutoClose"),
+      findUnacknowledgedCreations: unused("portfolioMonths.findUnacknowledgedCreations"),
+      createFirst: unused("portfolioMonths.createFirst"),
+      findById: async (id) => {
+        const month = store.months.find((entry) => entry.id === id);
+        return month ? restore(month) : null;
+      },
+      loadPositions: async (month) => {
+        month.loadPositions(
+          store.positions
+            .filter((position) => position.monthId === month.id.toString())
+            .map(({ id, allocations, ...position }) =>
+              MonthPosition.create(
+                {
+                  ...position,
+                  openingQuantity: position.openingQuantity ?? position.quantity,
+                  calculationStartDate: position.calculationStartDate ?? null,
+                  allocations,
+                  asset: { quoteSymbol: store.assets.find((asset) => asset.id === position.assetId)?.quoteSymbol ?? null, autoIncome: false },
+                },
+                new UniqueEntityId(id),
+              ),
+            ),
+        );
+      },
+      create: async (month) => {
+        store.months.push({ id: month.id.toString(), referenceDate: month.referenceDate, status: month.status, closedAt: month.closedAt });
+        write(month);
+      },
+      save: async (month) => {
+        const stored = store.months.find((entry) => entry.id === month.id.toString())!;
+        stored.status = month.status;
+        stored.closedAt = month.closedAt;
+        write(month);
+      },
+    };
+  }
+
   private repositories(): MonthEditRepositories {
     const store = this.store;
 
     return {
+      portfolioMonths: this.portfolioMonths(),
       months: {
         lockRollover: async () => undefined,
         lock: async () => undefined,
@@ -166,20 +240,6 @@ export class InMemoryMonthEditUnitOfWork implements UnitOfWork<MonthEditReposito
             position.exchangeRateBrl = rate;
           }
         },
-        clonable: async (monthId) =>
-          store.positions
-            .filter((position) => position.monthId === monthId && position.quantity.greaterThan(0))
-            .map((position) => ({
-              accountId: position.accountId,
-              assetId: position.assetId,
-              quantity: position.quantity,
-              unitPriceBrl: position.unitPriceBrl,
-              exchangeRateBrl: position.exchangeRateBrl,
-              totalBrl: position.totalBrl,
-              strategy: position.strategy,
-              asset: { quoteSymbol: store.assets.find((asset) => asset.id === position.assetId)?.quoteSymbol ?? null, autoIncome: false },
-              allocations: position.allocations,
-            })),
         createTransaction: async (transaction) => {
           store.transactions.push(transaction);
         },

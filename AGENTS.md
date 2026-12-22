@@ -56,12 +56,19 @@ mexer); o índice e o estado de cada spec, em `.ai/specs/README.md`. Em resumo
 - Teste de escrita não toca os dados reais: use um schema de teste
   (`pnpm db:test-schema`) e `E2E_BASE_URL`; anexos locais, `DOCUMENT_STORAGE_DIR`.
   O usuário autorizou os agentes a rodarem `pnpm install`, `pnpm db:migrate` e
-  `pnpm db:generate` no ambiente local (e reiniciar o `pnpm dev`); produção e
-  push seguem pedindo aprovação.
+  `pnpm db:generate` no ambiente local (e reiniciar o `pnpm dev`).
 - Teste manual ou de interface usa sempre a conta local do usuário, a de `E2E_USER_EMAIL` (senha em `E2E_USER_PASSWORD`, no
-  `.env.test`), a mesma que ele usa; não crie outra nem dados do zero ([regra](docs/ai-workflow.md#usuário-de-testes)). Trabalho conferido vai para a `dev` local (commit
-  e merge, sem push), onde o usuário testa. Ao terminar, apague a branch e o
-  worktree da tarefa: fica só a `dev`.
+  `.env.test`), a mesma que ele usa; não crie outra nem dados do zero ([regra](docs/ai-workflow.md#usuário-de-testes)). O usuário testa no servidor do
+  worktree da tarefa, antes do commit.
+- **Autorizar o commit na `dev` autoriza a cascata inteira daquela tarefa:** commit, merge e push da `dev`, PR para a `main`, merge,
+  pós-deploy e remoção do worktree, sem nova pergunta. Sem essa autorização, nada de commit na `dev`
+  ([regra e quando parar](docs/git-workflow.md#aprovação-do-usuário)).
+- **Cada chat trabalha no próprio worktree, nunca na pasta principal.** Vários chats editando direto a pasta da `dev` ao mesmo
+  tempo misturavam alterações, e cada um encontrava arquivos que não eram seus. Toda tarefa que edita arquivos começa com
+  `git worktree add ../wt-<tarefa> -b <tarefa> dev` e edita, testa e commita só lá; a pasta principal só recebe o `git merge` da
+  tarefa ([Branches](docs/git-workflow.md#branches)). Alterações não commitadas que já estiverem nela são de outro chat: preserve-as.
+- Publicação é um PR por tarefa, aberto pela IA, que também faz o merge e o
+  pós-deploy ([regra](docs/git-workflow.md#publicação-um-pr-por-tarefa)).
 - Mudança de modelo de dados segue [docs/backup-format.md](docs/backup-format.md).
 - Depois de cada deploy novo, se o usuário não relatou problema, o agente cria um snapshot novo do Neon, trocando o
   anterior ([regra e snapshot atual em Produção](.ai/context/production.md)).

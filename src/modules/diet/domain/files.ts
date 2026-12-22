@@ -75,6 +75,11 @@ export function planFileKey(userId: string, planId: string): string {
   return `users/${userId}/dieta/planos/${planId}.pdf`;
 }
 
+/** Outro caminho para o mesmo registro: quem troca grava ao lado, e só depois apaga o anterior. */
+export function versionedKey(key: string, version: string): string {
+  return key.replace(/(\.[a-z]+)$/, `-${version}$1`);
+}
+
 /** Nome mostrado ao baixar: sem caminho nem caracteres de controle, até 120 caracteres. */
 export function cleanFileName(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? "";

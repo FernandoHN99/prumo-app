@@ -16,7 +16,7 @@ import {
   type FieldName,
   type FormState,
   type Origin,
-} from "@/modules/compensation/ui/form-model";
+} from "@/modules/compensation/application/form-model";
 import { ProposalForm } from "@/modules/compensation/ui/proposal-form";
 import { SettingsDialog, type SettingsTab } from "@/modules/compensation/ui/settings-dialog";
 import { reais, ResultPanel } from "@/modules/compensation/ui/result-panel";

@@ -6,10 +6,10 @@ import { useState } from "react";
 
 import { ChartFallback } from "@/components/product/chart-fallback";
 import { KpiCard } from "@/components/product/kpi-card";
-import { segmentedItem, segmentedRoot } from "@/components/product/segmented";
-import { DatePicker } from "@/components/ui/date-picker";
+import { PeriodFilter } from "@/components/product/period-filter";
+import { presetRange } from "@/lib/period-presets";
 import type { DietOverview } from "@/modules/diet/application/get-diet-view";
-import { addDays, daysBetween, formatDateShort, type DateOnly } from "@/modules/diet/domain/dates";
+import { daysBetween, formatDateShort } from "@/modules/diet/domain/dates";
 import { overlapDays, periodAverage } from "@/modules/diet/domain/periods";
 import type { ChartWindow } from "@/modules/diet/ui/diet-charts";
 import { PhasesSection } from "@/modules/diet/ui/diet-manage";
@@ -29,29 +29,9 @@ const PRESETS = [
   { key: "all", label: "Tudo", months: "all" },
 ] as const;
 
-/** O mesmo dia, `months` meses antes (no último dia do mês quando ele não existe). */
-function monthsBefore(date: DateOnly, months: number): DateOnly {
-  const year = Number(date.slice(0, 4));
-  const month = Number(date.slice(5, 7)) - 1 - months;
-  const target = new Date(Date.UTC(year, month, 1));
-  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
-  return `${target.getUTCFullYear()}-${String(target.getUTCMonth() + 1).padStart(2, "0")}-${String(Math.min(Number(date.slice(8, 10)), lastDay)).padStart(2, "0")}`;
-}
-
 export function DietOverviewWorkspace({ view }: { view: DietOverview }) {
   const firstDay = view.steps[0]?.date ?? view.checkIns[0]?.date ?? view.today;
-  const rangeFor = (months: number | "ytd" | "all"): ChartWindow => {
-    if (months === "all") return { from: firstDay, to: view.today };
-    const from = months === "ytd" ? `${view.today.slice(0, 4)}-01-01` : addDays(monthsBefore(view.today, months), 1);
-    return { from: from < firstDay ? firstDay : from, to: view.today };
-  };
-  const [window, setWindow] = useState<ChartWindow>(() => rangeFor("all"));
-  const activePreset = PRESETS.find((preset) => {
-    const range = rangeFor(preset.months);
-    return range.from === window.from && range.to === window.to;
-  })?.key;
-  const setFrom = (value: string) => value && setWindow((current) => ({ from: value, to: value > current.to ? value : current.to }));
-  const setTo = (value: string) => value && setWindow((current) => ({ from: value < current.from ? value : current.from, to: value }));
+  const [window, setWindow] = useState<ChartWindow>(() => presetRange("all", firstDay, view.today));
 
   const inside = view.steps.filter((step) => step.date >= window.from && step.date <= window.to);
   const first = inside[0];
@@ -67,28 +47,7 @@ export function DietOverviewWorkspace({ view }: { view: DietOverview }) {
 
   return (
     <>
-      <div className="mt-6 flex flex-wrap items-center gap-2" role="group" aria-label="Período" data-testid="diet-period">
-        <div className="w-[8.5rem] max-sm:w-[calc(50%-0.25rem)] max-[22rem]:w-full">
-          <DatePicker value={window.from} onChange={setFrom} min={firstDay} max={view.today} aria-label="Período: de" />
-        </div>
-        <span className="text-xs text-muted-foreground max-sm:hidden">até</span>
-        <div className="w-[8.5rem] max-sm:w-[calc(50%-0.25rem)] max-[22rem]:w-full">
-          <DatePicker value={window.to} onChange={setTo} min={firstDay} max={view.today} aria-label="Período: até" />
-        </div>
-        <div className={`${segmentedRoot({ dense: true })} sm:ml-auto`}>
-          {PRESETS.map((preset) => (
-            <button
-              key={preset.key}
-              type="button"
-              onClick={() => setWindow(rangeFor(preset.months))}
-              aria-pressed={activePreset === preset.key}
-              className={segmentedItem({ dense: true, active: activePreset === preset.key })}
-            >
-              {preset.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      <PeriodFilter value={window} onChange={setWindow} min={firstDay} max={view.today} presets={PRESETS} testId="diet-period" />
 
       <section aria-label="Resumo do período" className="mt-6 grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 lg:grid-cols-4">
         <KpiCard

@@ -197,7 +197,7 @@ test("um backup adulterado não alcança o PDF de outra pessoa, e o .zip leva o 
 
   // Só o JSON: o caminho do dono não vale para a outra conta.
   const preview = await as(other, () => previewIncomeBackup(exported));
-  assert.match(preview.fileWarnings![0], /PDF/);
+  assert.match(preview.fileWarnings![0].message, /PDF/);
   await as(other, () => restoreIncomeBackup(exported));
   const taken = await prisma.incomeDocument.findMany({ where: { userId: other } });
   assert.ok(taken.length > 0 && taken.every((document) => document.storageKey.startsWith(`users/${other}/`)));

@@ -100,7 +100,7 @@ test("recusa o arquivo completo sem áreas, com área desconhecida ou trocada", 
 test("as áreas selecionáveis seguem as concessões e a ordem do descritor", () => {
   assert.deepEqual(
     BACKUP_AREAS.map((area) => area.key),
-    ["investments", "familyExpenses", "income", "health", "diet"],
+    ["investments", "familyExpenses", "income", "health", "diet", "training"],
   );
   // Todas as áreas são opcionais (spec 121): Investimentos também só entra com a concessão.
   assert.deepEqual(selectableAreas([]), []);
@@ -173,4 +173,13 @@ test("os backups exportados com o nome antigo do app (meu-portfolio-*) continuam
   assert.equal(currentFormatName("meu-portfolio-recebimentos"), "prumo-recebimentos");
   assert.equal(currentFormatName("prumo-recebimentos"), "prumo-recebimentos");
   assert.equal(currentFormatName("outro-app"), "outro-app");
+});
+
+test("uma data de exportação ilegível vale como ausente, em vez de quebrar a tela", () => {
+  const areas = { investments: { format: "prumo-backup", version: 5, exportedAt: "x", tables: {} } };
+  for (const file of [{ format: "prumo-backup-completo", version: 1, exportedAt: "x", areas }, areas.investments]) {
+    const source = readBackupFile(file);
+    assert.ok(source.ok);
+    assert.equal(source.exportedAt, null);
+  }
 });

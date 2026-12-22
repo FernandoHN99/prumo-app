@@ -21,6 +21,19 @@ export class DiskStorage implements FileStorage {
     await writeFile(file, bytes);
   }
 
+  async create(key: string, bytes: Uint8Array) {
+    const file = this.pathOf(key);
+    await mkdir(path.dirname(file), { recursive: true });
+
+    try {
+      await writeFile(file, bytes, { flag: "wx" });
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+      throw error;
+    }
+  }
+
   async get(key: string) {
     try {
       return new Uint8Array(await readFile(this.pathOf(key)));

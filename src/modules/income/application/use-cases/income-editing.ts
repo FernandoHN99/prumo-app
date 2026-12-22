@@ -1,18 +1,17 @@
 import type { Clock } from "@/core/clock";
 import { left, right, type Either } from "@/core/either";
+import { UniqueEntityId } from "@/core/entities/unique-entity-id";
 import type { UnitOfWork } from "@/core/unit-of-work";
-import { competenceDate, competenceOf, formatCompetenceLong, type Competence } from "@/lib/competence";
-import { centsToDecimal, type Cents } from "@/lib/money";
-import { redactIdentifiers } from "@/modules/documents/domain/redaction";
+import { formatCompetenceLong, type Competence } from "@/lib/competence";
 import {
   IncomeUniqueConflict,
   type IncomeRepository,
   type IncomeUndoStore,
-  type StatementRow,
   type StoredFile,
   type StoredFileRemover,
 } from "@/modules/income/application/ports/income";
-import type { IncomeValues } from "@/modules/income/domain/income";
+import { IncomeMonth } from "@/modules/income/domain/entities/income-month";
+import { Payslip } from "@/modules/income/domain/entities/payslip";
 import {
   assertIncomeMonth,
   assertPayslipHours,
@@ -22,17 +21,16 @@ import {
   PAID_HOURS_NOTE,
   UNDO_EXPIRED,
   UNDO_TTL_MS,
-  type EntryInput,
   type IncomeMonthInput,
   type PayslipHoursInput,
-  type PayslipInput,
 } from "@/modules/income/domain/income-edit-rules";
-import { OVERTIME_PAY_KINDS, type PaymentLine } from "@/modules/income/domain/overtime";
-import { sameStatement, type PayslipStatement } from "@/modules/income/domain/payslip-statement";
+import type { PaymentLine } from "@/modules/income/domain/overtime";
+import { cleanStatement, sameStatement, type PayslipStatement } from "@/modules/income/domain/payslip-statement";
 
-// Gravações de Renda (specs 088, 100, 103, 105, 107 e 131; F5 da spec 142). O mês e o que grava junto (holerites,
-// entradas, anexos, transcrição, horas pagas) entram numa transação só. Os ids recebidos só indicam o registro; quem
-// confere o dono é o repositório.
+// Gravações de Renda (specs 088, 100, 103, 105, 107 e 131; F5 da spec 142, agregado desde a F7). O mês e o que grava
+// junto (holerites, entradas, anexos, transcrição, horas pagas) entram numa transação só. O mês com holerites e
+// entradas é o agregado `IncomeMonth`; o formato do banco é do mapper do adaptador. Os ids recebidos só indicam o
+// registro; quem confere o dono é o repositório.
 
 export type IncomeDependencies = {
   unitOfWork: UnitOfWork<IncomeRepository>;
@@ -51,60 +49,6 @@ export type PayslipHoursResult = {
   hourRecords: number | null;
 };
 
-const decimal = (cents: Cents | null) => (cents === null ? null : centsToDecimal(cents));
-const day = (value: string) => new Date(`${value}T00:00:00.000Z`);
-
-// As colunas antigas `net_income` e `meal_voucher` não são mais lidas nem gravadas (spec 107).
-const monthValues = (values: IncomeValues) => ({
-  cardSpend: decimal(values.cardSpendCents),
-  pixSpend: decimal(values.pixSpendCents),
-  mealVoucherSpend: decimal(values.mealVoucherSpendCents),
-});
-
-const payslipRow = (payslip: PayslipInput) => ({
-  kind: payslip.kind,
-  label: payslip.label?.trim() || null,
-  employer: payslip.employer.trim().replace(/\s+/g, " "),
-  startsOn: day(payslip.startsOn),
-  endsOn: day(payslip.endsOn),
-  grossSalary: centsToDecimal(payslip.grossCents),
-  netSalary: centsToDecimal(payslip.netCents),
-  prorated: payslip.prorated,
-  taxable: payslip.taxable,
-});
-
-/** Gravadas no mesmo instante: o milissegundo a mais guarda a ordem digitada. */
-const entryRows = (entries: readonly EntryInput[], now: number) =>
-  entries.map((entry, index) => ({
-    createdAt: new Date(now + index),
-    kind: entry.kind,
-    label: entry.kind === "OTHER" ? entry.label?.trim().replace(/\s+/g, " ") || null : null,
-    amount: centsToDecimal(entry.amountCents),
-  }));
-
-/** Sem identificadores e dentro do limite do campo: o marcador pode ser maior que o que substitui. */
-const clean = (text: string | null, max: number) => (text === null ? null : redactIdentifiers(text.replace(/\s+/g, " ").trim()).slice(0, max).trim() || null);
-
-function statementRow(statement: PayslipStatement): StatementRow {
-  return {
-    employer: clean(statement.employer, 120),
-    reference: clean(statement.reference, 40),
-    paymentDate: statement.paymentDate ? day(statement.paymentDate) : null,
-    earningsTotal: decimal(statement.earningsCents),
-    deductionsTotal: decimal(statement.deductionsCents),
-    netTotal: decimal(statement.netCents),
-    sourceName: clean(statement.sourceName, 120),
-    lines: statement.lines.map((line, position) => ({
-      position,
-      code: clean(line.code, 20),
-      description: clean(line.description, 120) ?? "-",
-      quantity: clean(line.quantity, 30),
-      amount: centsToDecimal(line.amountCents),
-      column: line.column,
-    })),
-  };
-}
-
 /** Grava um holerite transcrito no mês, trocando o que for o mesmo (spec 131). */
 async function writeStatement(income: IncomeRepository, monthId: string, statement: PayslipStatement, id?: string) {
   const replaced = (await income.statements(monthId)).filter((stored) => sameStatement(statement, stored)).map((stored) => stored.id);
@@ -113,7 +57,7 @@ async function writeStatement(income: IncomeRepository, monthId: string, stateme
     await income.deleteStatements(replaced);
   }
 
-  return { id: await income.createStatement(monthId, statementRow(statement), id), replaced: replaced.length };
+  return { id: await income.createStatement(monthId, cleanStatement(statement), id), replaced: replaced.length };
 }
 
 /** As mudanças de holerite que vêm com o salvar do mês: primeiro as exclusões, depois os lidos. */
@@ -127,7 +71,10 @@ async function applyStatements(income: IncomeRepository, monthId: string, statem
   }
 }
 
-const hoursOf = (lines: readonly PaymentLine[], kind: (typeof OVERTIME_PAY_KINDS)[number]) => lines.find((line) => line.kind === kind)?.hours ?? 0;
+const hoursOf = (lines: readonly PaymentLine[]) => {
+  const of = (kind: PaymentLine["kind"]) => lines.find((line) => line.kind === kind)?.hours ?? 0;
+  return { OVERTIME_50: of("OVERTIME_50"), OVERTIME_75: of("OVERTIME_75"), OVERTIME_100: of("OVERTIME_100") };
+};
 
 /**
  * Grava a distribuição confirmada das horas pagas por um holerite (spec 105) e a transcrição das horas dele (spec 094).
@@ -136,12 +83,12 @@ const hoursOf = (lines: readonly PaymentLine[], kind: (typeof OVERTIME_PAY_KINDS
 async function applyPayslipHours(income: IncomeRepository, input: PayslipHoursInput): Promise<PayslipHoursResult> {
   assertPayslipHours(input);
 
-  const paymentMonth = competenceDate(input.paymentMonth);
+  const paymentMonth = input.paymentMonth;
   const kept = input.allocations.filter((allocation) => allocation.lines.some((line) => line.hours > 0));
   const monthIds: string[] = [];
 
   for (const allocation of kept) {
-    const id = await income.overtimeMonthAt(competenceDate(allocation.workMonth));
+    const id = await income.overtimeMonthAt(allocation.workMonth);
 
     if (!id) {
       throw new IncomeEditError(`${formatCompetenceLong(allocation.workMonth)} não tem horas extras lançadas. Lance as horas do mês antes de registrar o pagamento.`);
@@ -153,16 +100,7 @@ async function applyPayslipHours(income: IncomeRepository, input: PayslipHoursIn
   const removed = await income.deletePaymentsExcept(paymentMonth, monthIds);
 
   for (const [index, allocation] of kept.entries()) {
-    await income.savePayment(
-      monthIds[index],
-      paymentMonth,
-      {
-        hours50: centsToDecimal(hoursOf(allocation.lines, "OVERTIME_50")),
-        hours75: centsToDecimal(hoursOf(allocation.lines, "OVERTIME_75")),
-        hours100: centsToDecimal(hoursOf(allocation.lines, "OVERTIME_100")),
-      },
-      PAID_HOURS_NOTE,
-    );
+    await income.savePayment(monthIds[index], paymentMonth, hoursOf(allocation.lines), PAID_HOURS_NOTE);
   }
 
   // A transcrição só entra se o mês do holerite já está em Recebimentos.
@@ -173,7 +111,7 @@ async function applyPayslipHours(income: IncomeRepository, input: PayslipHoursIn
     hourRecords = 0;
 
     for (const record of input.hourRecords) {
-      await income.saveHourRecord(incomeMonth, record.kind, { paidHours: centsToDecimal(record.hours), paidAmount: centsToDecimal(record.amountCents), note: PAID_HOURS_NOTE });
+      await income.saveHourRecord(incomeMonth, record.kind, { paidHours: record.hours, paidAmount: record.amountCents, note: PAID_HOURS_NOTE });
       hourRecords += 1;
     }
   }
@@ -193,7 +131,7 @@ async function expected<T>(operation: () => Promise<T>): Promise<Either<IncomeEd
 }
 
 async function assertMonthFree(income: IncomeRepository, month: Competence, exceptId?: string) {
-  if (await income.monthTaken(competenceDate(month), exceptId)) {
+  if (await income.monthTaken(month, exceptId)) {
     throw new IncomeEditError(monthTaken(month));
   }
 }
@@ -213,18 +151,12 @@ export class IncomeEditing {
       try {
         return await this.deps.unitOfWork.run(async (income) => {
           // O mesmo pedido já gravado é repetição, não um mês ocupado.
-          if (await income.monthExists(input.requestId)) {
+          if (await income.exists(input.requestId)) {
             return { repeated: true };
           }
 
           await assertMonthFree(income, input.month);
-          await income.createMonth(input.requestId, competenceDate(input.month), monthValues(input.values));
-          await income.replacePayslips(input.requestId, input.payslips.map(payslipRow));
-
-          if (input.entries && input.entries.length > 0) {
-            await income.replaceEntries(input.requestId, entryRows(input.entries, this.deps.clock.now().getTime()));
-          }
-
+          await income.create(IncomeMonth.open(input, new UniqueEntityId(input.requestId), this.deps.clock.now()));
           await income.linkDocuments(input.requestId, input.documentIds ?? []);
           await applyStatements(income, input.requestId, input.statements);
 
@@ -239,7 +171,7 @@ export class IncomeEditing {
           throw error;
         }
 
-        if (await this.deps.unitOfWork.run((income) => income.monthExists(input.requestId))) {
+        if (await this.deps.unitOfWork.run((income) => income.exists(input.requestId))) {
           return { repeated: true };
         }
 
@@ -257,19 +189,25 @@ export class IncomeEditing {
 
       try {
         await this.deps.unitOfWork.run(async (income) => {
-          const current = await income.month(id);
+          const month = await income.findById(id);
 
-          if (!current) {
+          if (!month) {
             throw new IncomeEditError(MONTH_NOT_FOUND);
           }
 
           await assertMonthFree(income, input.month, id);
-          await income.updateMonth(id, competenceDate(input.month), monthValues(input.values));
+          month.change(input.month, input.values);
+          month.replacePayslips(input.payslips.map(Payslip.fromInput));
+
+          if (input.entries) {
+            month.replaceEntries(input.entries, this.deps.clock.now());
+          }
 
           // As horas extras que este recebimento pagou acompanham o mês quando ele muda (spec 105).
-          if (competenceOf(current.month) !== input.month) {
-            const target = competenceDate(input.month);
-            const [moving, inTheWay] = await Promise.all([income.countPayments(current.month), income.countPayments(target)]);
+          const from = month.movedFrom;
+
+          if (from) {
+            const [moving, inTheWay] = await Promise.all([income.countPayments(from), income.countPayments(input.month)]);
 
             // Horas pagas de um holerite que não está em Recebimentos (de antes da spec 105) barram a troca.
             if (moving > 0 && inTheWay > 0) {
@@ -277,16 +215,11 @@ export class IncomeEditing {
             }
 
             if (moving > 0) {
-              await income.movePayments(current.month, target);
+              await income.movePayments(from, input.month);
             }
           }
 
-          await income.replacePayslips(id, input.payslips.map(payslipRow));
-
-          if (input.entries) {
-            await income.replaceEntries(id, entryRows(input.entries, this.deps.clock.now().getTime()));
-          }
-
+          await income.save(month);
           await income.linkDocuments(id, input.documentIds ?? []);
           removedFiles = await income.removeDocuments(id, input.removeDocumentIds ?? []);
           await applyStatements(income, id, input.statements, input.removeStatementIds);
@@ -303,6 +236,34 @@ export class IncomeEditing {
     });
   }
 
+  /** Liga a um mês já lançado um PDF guardado e ainda sem mês. */
+  linkDocument(monthId: string, documentId: string): Promise<Either<IncomeEditError, void>> {
+    return expected(() =>
+      this.deps.unitOfWork.run(async (income) => {
+        if (!(await income.exists(monthId))) {
+          throw new IncomeEditError(MONTH_NOT_FOUND);
+        }
+
+        if ((await income.linkDocuments(monthId, [documentId])) === 0) {
+          throw new IncomeEditError("Este PDF acabou de ser ligado a outro mês ou apagado. Confira e tente de novo.");
+        }
+      }),
+    );
+  }
+
+  /** Remove só um PDF anexado ao mês; o resto do mês fica. O arquivo sai do armazenamento depois da transação. */
+  removeDocument(monthId: string, documentId: string): Promise<Either<IncomeEditError, void>> {
+    return expected(async () => {
+      const removed = await this.deps.unitOfWork.run((income) => income.removeDocuments(monthId, [documentId]));
+
+      if (removed.length === 0) {
+        throw new IncomeEditError("PDF não encontrado neste mês. Atualize a página e tente de novo.");
+      }
+
+      await this.deps.files.remove(removed);
+    });
+  }
+
   /** Exclui o mês, os holerites e as horas dele. Devolve o token do desfazer; os PDFs saem com o mês. */
   deleteMonth(id: string): Promise<Either<IncomeEditError, { month: Competence; undoToken: string }>> {
     return expected(async () => {
@@ -315,7 +276,7 @@ export class IncomeEditing {
       const undoToken = this.deps.undo.save({ userId: this.deps.userId, expiresAt: this.deps.clock.now().getTime() + UNDO_TTL_MS, bundle: deleted.bundle });
       // O desfazer devolve o mês, mas não os anexos.
       await this.deps.files.remove(deleted.files);
-      return { month: competenceOf(deleted.bundle.month), undoToken };
+      return { month: deleted.bundle.month, undoToken };
     });
   }
 
@@ -335,7 +296,7 @@ export class IncomeEditing {
       }
 
       await this.deps.unitOfWork.run(async (income) => {
-        await assertMonthFree(income, competenceOf(entry.bundle.month));
+        await assertMonthFree(income, entry.bundle.month);
         await income.restoreMonth(entry.bundle);
       });
 
@@ -356,7 +317,7 @@ export class IncomeEditing {
           return { id: requestId, repeated: true, replaced: 0 };
         }
 
-        const monthId = await income.monthAt(competenceDate(month));
+        const monthId = await income.monthAt(month);
 
         if (!monthId) {
           throw new IncomeEditError(`${formatCompetenceLong(month)} ainda não está lançado. Lance o mês antes de guardar o holerite.`);

@@ -78,7 +78,7 @@ export async function mcp(request: APIRequestContext, token: string, method: str
 }
 
 /** Liga uma área da conta de teste pelo roteiro de suporte (spec 121); os usuários ligam as próprias na Configuração. */
-export function grantArea(email: string, area: "investimentos" | "clt-pj" | "calculadora-dieta" | "gastos-familiares" | "recebimentos" | "previdencia" | "saude" | "dieta") {
+export function grantArea(email: string, area: "investimentos" | "clt-pj" | "calculadora-dieta" | "gastos-familiares" | "recebimentos" | "previdencia" | "saude" | "dieta" | "treinos") {
   execFileSync("pnpm", ["--silent", "auth:access", "grant", email, area], {
     env: { ...process.env, DATABASE_URL: schemaUrl() },
     stdio: "pipe",

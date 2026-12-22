@@ -6,6 +6,7 @@ import {
   type DietRepository,
   type ItemFoodRow,
   type ItemNumbers,
+  type PlanFileData,
   type StructureRows,
 } from "@/modules/diet/application/ports/diet";
 import type { DeletableDietRecord } from "@/modules/diet/domain/diet-rules";
@@ -103,8 +104,9 @@ export class PrismaDietRepository implements DietRepository {
     await this.db.dietPlan.delete({ where: { id } });
   }
 
-  async setPlanFile(id: string, file: { fileKey: string; fileName: string; fileBytes: number; fileContentType: string }) {
-    await this.db.dietPlan.updateMany({ where: { id }, data: file });
+  async setPlanFile(id: string, file: PlanFileData | null, expectedKey: string | null) {
+    const data = file ?? { fileKey: null, fileName: null, fileBytes: null, fileContentType: null };
+    return (await this.db.dietPlan.updateMany({ where: { id, fileKey: expectedKey }, data })).count === 1;
   }
 
   planFile(id: string) {
@@ -170,10 +172,13 @@ export class PrismaDietRepository implements DietRepository {
     return this.db.dietPhoto.findFirst({ where: { id }, select: { fileKey: true, contentType: true, takenOn: true, pose: true } });
   }
 
-  async savePhoto(id: string, data: Data, exists: boolean) {
-    await (exists
-      ? this.db.dietPhoto.update({ where: { id }, data: data as Prisma.DietPhotoUncheckedUpdateInput })
-      : this.db.dietPhoto.create({ data: { id, userId: SCOPED_USER, ...data } as Prisma.DietPhotoUncheckedCreateInput }));
+  async savePhoto(id: string, data: Data, expectedKey: string | null) {
+    if (expectedKey !== null) {
+      return (await this.db.dietPhoto.updateMany({ where: { id, fileKey: expectedKey }, data: data as Prisma.DietPhotoUncheckedUpdateManyInput })).count === 1;
+    }
+
+    await unique(() => this.db.dietPhoto.create({ data: { id, userId: SCOPED_USER, ...data } as Prisma.DietPhotoUncheckedCreateInput }));
+    return true;
   }
 
   async updatePhotoFields(id: string, data: Data) {
@@ -198,6 +203,15 @@ export class PrismaDietRepository implements DietRepository {
         ? this.db.dietFood.update({ where: { id }, data: data as Prisma.DietFoodUncheckedUpdateInput })
         : this.db.dietFood.create({ data: { id, userId: SCOPED_USER, ...data } as Prisma.DietFoodUncheckedCreateInput }),
     );
+  }
+
+  async plansUsingFood(foodId: string) {
+    const plans = await this.db.dietPlan.findMany({ where: { items: { some: { foods: { some: { foodId } } } } }, orderBy: { startDate: "desc" }, select: { label: true } });
+    return plans.map((plan) => plan.label);
+  }
+
+  async deleteFood(id: string) {
+    return (await this.db.dietFood.deleteMany({ where: { id } })).count;
   }
 
   async itemsUsingFood(foodId: string) {

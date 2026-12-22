@@ -16,6 +16,7 @@ import {
   ListBulletsIcon,
   ListIcon,
   PiggyBankIcon,
+  PersonSimpleRunIcon,
   PillIcon,
   TrendUpIcon,
   ScalesIcon,
@@ -53,8 +54,8 @@ import { authClient } from "@/modules/auth/auth-client";
 
 // Navegação do app (specs 081 e 110): barra lateral no computador (a partir de
 // 1024 px), recolhível, e menu hambúrguer no celular. Ela mostra as áreas do
-// grupo Finanças e, na área aberta, as telas dela; a Configuração fica no
-// rodapé, acima da conta. É o único menu: não há abas no topo. As áreas e telas
+// grupo Finanças e, na área aberta, as telas dela; a Configuração é a
+// engrenagem do rodapé, ao lado da conta. É o único menu: não há abas no topo. As áreas e telas
 // vêm do servidor, já filtradas pelas concessões do usuário.
 
 const AREA_ICONS: Record<AreaKey, Icon> = {
@@ -62,6 +63,7 @@ const AREA_ICONS: Record<AreaKey, Icon> = {
   income: WalletIcon,
   medications: PillIcon,
   diet: BarbellIcon,
+  training: PersonSimpleRunIcon,
   "clt-pj": ScalesIcon,
   "diet-calculator": ForkKnifeIcon,
 };
@@ -78,6 +80,8 @@ const PAGE_ICONS: Record<PageKey, Icon> = {
   "diet-overview": ChartLineUpIcon,
   "diet-checkins": CalendarCheckIcon,
   "diet-compare": ArrowsLeftRightIcon,
+  "training-overview": ChartLineUpIcon,
+  "training-list": ListBulletsIcon,
   "clt-pj": ScalesIcon,
   "diet-calculator": ForkKnifeIcon,
   settings: GearSixIcon,
@@ -367,28 +371,6 @@ function AreaTree({
   );
 }
 
-/** Configuração da carteira: item do rodapé, fora dos grupos. */
-function SettingsLink({ page, compact = false, onNavigate }: { page: PageKey; compact?: boolean; onNavigate?: () => void }) {
-  const { hrefOf } = useNavHref(page);
-  const current = page === SETTINGS_PAGE.key;
-
-  return (
-    <nav aria-label="Configuração">
-      <NavLink
-        href={hrefOf(SETTINGS_PAGE)}
-        label={SETTINGS_PAGE.label}
-        Icon={PAGE_ICONS.settings}
-        level="area"
-        state={current ? "current" : "idle"}
-        compact={compact}
-        testId="area-link-settings"
-        current={current}
-        onNavigate={onNavigate}
-      />
-    </nav>
-  );
-}
-
 function useSignOut() {
   const router = useRouter();
   const [leaving, setLeaving] = useState(false);
@@ -410,8 +392,14 @@ function useSignOut() {
   return { leaving, signOut };
 }
 
-function AccountFooter({ user, compact = false }: { user: AreaNavProps["user"]; compact?: boolean }) {
+const footerButton =
+  "grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-white/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 pointer-coarse:size-11";
+
+/** O rodapé: a conta, com a engrenagem da Configuração e o Sair ao lado. */
+function AccountFooter({ user, page, compact = false, onNavigate }: { user: AreaNavProps["user"]; page: PageKey; compact?: boolean; onNavigate?: () => void }) {
   const { leaving, signOut } = useSignOut();
+  const { hrefOf } = useNavHref(page);
+  const current = page === SETTINGS_PAGE.key;
 
   return (
     <div className={cn("flex items-center gap-2.5 rounded-xl border border-sidebar-border bg-white/[0.02] p-2", compact && "flex-col p-1.5")}>
@@ -420,22 +408,47 @@ function AccountFooter({ user, compact = false }: { user: AreaNavProps["user"]; 
         <p className="truncate text-xs font-medium text-foreground">{user.name}</p>
         <p className="truncate text-[length:var(--fs-10)] text-muted-foreground">{user.email}</p>
       </div>
-      <button
-        type="button"
-        onClick={signOut}
-        disabled={leaving}
-        aria-label="Sair"
-        title="Sair"
-        className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-white/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50"
-      >
-        {leaving ? (
-          <CircleNotchIcon aria-hidden="true" size={15} className="animate-spin" />
-        ) : (
-          <SignOutIcon aria-hidden="true" size={15} />
-        )}
-      </button>
+      <div className={cn("flex shrink-0 items-center gap-0.5", compact && "flex-col")}>
+        <Link
+          href={hrefOf(SETTINGS_PAGE)}
+          aria-label={SETTINGS_PAGE.label}
+          aria-current={current ? "page" : undefined}
+          title={SETTINGS_PAGE.label}
+          data-testid="area-link-settings"
+          onClick={(event) => {
+            if (!confirmDiscardChanges()) {
+              event.preventDefault();
+              return;
+            }
+            onNavigate?.();
+          }}
+          className={cn(footerButton, current && "bg-sidebar-accent text-primary hover:text-primary")}
+        >
+          <GearSixIcon aria-hidden="true" size={17} weight="duotone" />
+        </Link>
+        <button type="button" onClick={signOut} disabled={leaving} aria-label="Sair" title="Sair" className={footerButton}>
+          {leaving ? <CircleNotchIcon aria-hidden="true" size={15} className="animate-spin" /> : <SignOutIcon aria-hidden="true" size={15} />}
+        </button>
+      </div>
     </div>
   );
+}
+
+// A barra é montada de novo em cada tela: a rolagem dela fica guardada aqui, para o menu não voltar ao topo ao navegar.
+let sidebarScroll: number | null = null;
+
+function restoreSidebarScroll(nav: HTMLElement | null) {
+  if (!nav) return;
+
+  if (sidebarScroll !== null) {
+    nav.scrollTop = sidebarScroll;
+    return;
+  }
+
+  // Na primeira abertura, traz a tela atual para dentro da parte visível.
+  const current = nav.querySelector("a[aria-current='page']")?.getBoundingClientRect();
+  const hidden = current ? current.bottom - nav.getBoundingClientRect().bottom : 0;
+  if (hidden > 0) nav.scrollTop = hidden + 12;
 }
 
 /**
@@ -452,6 +465,8 @@ export function AreaSidebar({
 }: AreaNavProps & { collapsed: boolean }) {
   const [collapsed, setCollapsed] = useState(initiallyCollapsed);
 
+  const width = cn("transition-[width] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]", collapsed ? "w-[72px]" : "w-[248px]");
+
   const toggle = () => {
     const next = !collapsed;
     setCollapsed(next);
@@ -459,50 +474,60 @@ export function AreaSidebar({
   };
 
   return (
-    <aside
-      data-testid="area-sidebar"
-      data-collapsed={collapsed || undefined}
-      className={cn(
-        "sticky top-0 hidden h-[100dvh] shrink-0 flex-col border-r border-sidebar-border bg-sidebar pt-[env(safe-area-inset-top,0px)] transition-[width] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] lg:flex",
-        collapsed ? "w-[72px]" : "w-[248px]",
-      )}
-    >
-      {/* O recolher fica no topo, só o ícone, no lugar do X da gaveta do celular. */}
-      <div
+    <>
+      {/* Guarda o lugar da barra, que é fixa na janela e rola separada da página. */}
+      <div aria-hidden="true" className={cn("hidden shrink-0 lg:block", width)} />
+      <aside
+        data-testid="area-sidebar"
+        data-collapsed={collapsed || undefined}
         className={cn(
-          "flex shrink-0 items-center",
-          collapsed ? "flex-col gap-2 pt-3.5 pb-1.5" : "h-16 justify-between gap-2 pr-3 pl-4",
+          "fixed inset-y-0 left-0 z-10 hidden flex-col border-r border-sidebar-border bg-sidebar pt-[env(safe-area-inset-top,0px)] lg:flex",
+          width,
         )}
       >
-        <Link
-          href="/"
-          aria-label={collapsed ? "Prumo" : undefined}
-          className="min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        {/* O recolher fica no topo, só o ícone, no lugar do X da gaveta do celular. */}
+        <div
+          className={cn(
+            "flex shrink-0 items-center",
+            collapsed ? "flex-col gap-2 pt-3.5 pb-1.5" : "h-16 justify-between gap-2 pr-3 pl-4",
+          )}
         >
-          <Brand compact={collapsed} />
-        </Link>
-        <button
-          type="button"
-          onClick={toggle}
-          aria-expanded={!collapsed}
-          aria-label={collapsed ? "Expandir o menu" : "Recolher o menu"}
-          title={collapsed ? "Expandir o menu" : "Recolher o menu"}
-          data-testid="area-sidebar-toggle"
-          className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-white/[0.04] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+          <Link
+            href="/"
+            aria-label={collapsed ? "Prumo" : undefined}
+            className="min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            <Brand compact={collapsed} />
+          </Link>
+          <button
+            type="button"
+            onClick={toggle}
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? "Expandir o menu" : "Recolher o menu"}
+            title={collapsed ? "Expandir o menu" : "Recolher o menu"}
+            data-testid="area-sidebar-toggle"
+            className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-white/[0.04] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            <SidebarSimpleIcon aria-hidden="true" size={17} weight="bold" />
+          </button>
+        </div>
+
+        <nav
+          ref={restoreSidebarScroll}
+          onScroll={(event) => {
+            sidebarScroll = event.currentTarget.scrollTop;
+          }}
+          aria-label="Áreas"
+          className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-4 pb-3", collapsed && "px-2.5 pt-2")}
         >
-          <SidebarSimpleIcon aria-hidden="true" size={17} weight="bold" />
-        </button>
-      </div>
+          <AreaTree areas={areas} page={page} positionReturn={positionReturn} areaChoices={areaChoices} compact={collapsed} />
+        </nav>
 
-      <nav aria-label="Áreas" className={cn("min-h-0 flex-1 overflow-y-auto px-3 pt-4", collapsed && "px-2.5 pt-2")}>
-        <AreaTree areas={areas} page={page} positionReturn={positionReturn} areaChoices={areaChoices} compact={collapsed} />
-      </nav>
-
-      <div className={cn("shrink-0 space-y-2 p-3", collapsed && "px-2.5")}>
-        <SettingsLink page={page} compact={collapsed} />
-        <AccountFooter user={user} compact={collapsed} />
-      </div>
-    </aside>
+        <div className={cn("shrink-0 p-3", collapsed && "px-2.5")}>
+          <AccountFooter user={user} page={page} compact={collapsed} />
+        </div>
+      </aside>
+    </>
   );
 }
 
@@ -555,9 +580,8 @@ export function AreaMenuButton({ areas, page, user, positionReturn, areaChoices,
                 />
               </nav>
             </Drawer.Content>
-            <div className="shrink-0 space-y-2 p-3">
-              <SettingsLink page={page} onNavigate={() => setOpen(false)} />
-              <AccountFooter user={user} />
+            <div className="shrink-0 p-3">
+              <AccountFooter user={user} page={page} onNavigate={() => setOpen(false)} />
             </div>
           </Drawer.Popup>
         </Drawer.Viewport>

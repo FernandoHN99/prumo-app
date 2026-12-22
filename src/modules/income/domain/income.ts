@@ -266,27 +266,33 @@ export function incomeYears(months: readonly Pick<IncomeMonth, "month">[], curre
   return [...new Set([currentYear, ...months.map((month) => yearOf(month.month))])].sort((a, b) => b - a);
 }
 
+const COLUMN_VALUES: Record<YearColumnKey, (month: IncomeMonth & { totals: MonthTotals }) => Cents | null> = {
+  gross: (month) => (month.payslips.length > 0 ? month.totals.grossCents : null),
+  net: (month) => (month.payslips.length > 0 ? month.totals.netIncomeCents : null),
+  mealVoucher: (month) => (month.entries.some((entry) => entry.kind === "MEAL_VOUCHER") ? month.totals.mealVoucherCents : null),
+  other: (month) => (month.entries.some((entry) => entry.kind !== "MEAL_VOUCHER") ? month.totals.otherIncomeCents : null),
+  income: (month) => (month.totals.hasValues ? month.totals.incomeCents : null),
+  card: (month) => month.cardSpendCents,
+  pix: (month) => month.pixSpendCents,
+  mealVoucherSpend: (month) => month.mealVoucherSpendCents,
+  spend: (month) => (month.totals.hasValues ? month.totals.spendCents : null),
+  balance: (month) => (month.totals.hasValues ? month.totals.balanceCents : null),
+};
+
+/** Valor de uma coluna num mês; nulo é não lançado (a tela mostra "—"), diferente de zero. */
+export function columnValue(month: IncomeMonth & { totals: MonthTotals }, key: YearColumnKey): Cents | null {
+  return COLUMN_VALUES[key](month);
+}
+
 export function summarizeYear(months: readonly IncomeMonth[], year: number): YearSummary {
   const selected = months
     .filter((month) => yearOf(month.month) === year)
     .sort((a, b) => a.month.localeCompare(b.month))
     .map((month) => ({ ...month, totals: monthTotals(month) }));
 
-  const picks: Record<YearColumnKey, (month: (typeof selected)[number]) => Cents | null> = {
-    gross: (month) => (month.payslips.length > 0 ? month.totals.grossCents : null),
-    net: (month) => (month.payslips.length > 0 ? month.totals.netIncomeCents : null),
-    mealVoucher: (month) => (month.entries.some((entry) => entry.kind === "MEAL_VOUCHER") ? month.totals.mealVoucherCents : null),
-    other: (month) => (month.entries.some((entry) => entry.kind !== "MEAL_VOUCHER") ? month.totals.otherIncomeCents : null),
-    income: (month) => (month.totals.hasValues ? month.totals.incomeCents : null),
-    card: (month) => month.cardSpendCents,
-    pix: (month) => month.pixSpendCents,
-    mealVoucherSpend: (month) => month.mealVoucherSpendCents,
-    spend: (month) => (month.totals.hasValues ? month.totals.spendCents : null),
-    balance: (month) => (month.totals.hasValues ? month.totals.balanceCents : null),
-  };
   const columns = Object.fromEntries(
     YEAR_COLUMN_KEYS.map((key) => {
-      const values = selected.map(picks[key]).filter((value): value is Cents => value !== null);
+      const values = selected.map((month) => columnValue(month, key)).filter((value): value is Cents => value !== null);
       const totalCents = values.reduce((sum, value) => sum + value, 0);
       return [key, { totalCents, averageCents: values.length > 0 ? Math.round(totalCents / values.length) : 0, months: values.length }];
     }),

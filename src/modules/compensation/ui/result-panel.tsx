@@ -7,7 +7,7 @@ import { tv } from "tailwind-variants";
 import { Segmented, type SegmentedOption } from "@/components/product/segmented";
 import type { Breakdown, Mode } from "@/modules/compensation/domain/comparison";
 import { SEARCH_LIMIT_MONTHLY } from "@/modules/compensation/domain/parameters";
-import type { Horizon, HorizonResult, Origin, ParsedForm } from "@/modules/compensation/ui/form-model";
+import type { Horizon, HorizonResult, Origin, ParsedForm } from "@/modules/compensation/application/form-model";
 
 // O resultado da calculadora CLT × PJ (spec 114): o equivalente do outro lado em três prazos, o
 // prazo aberto em destaque e a tabela item a item. O mesmo painel aparece ao lado do formulário no

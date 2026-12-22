@@ -26,6 +26,11 @@ export async function saveOvertimeEntry(input: EntryInput) {
   return unwrap(await (await overtime()).saveEntry(input));
 }
 
+/** Troca o tipo de dias da folha e refaz as horas do mês por ela (MCP; na tela, faz parte do salvar do formulário). */
+export async function changeOvertimeDayTypes(monthId: string, changes: EntryInput["dayTypes"]) {
+  unwrap(await (await overtime()).changeDayTypes(monthId, changes));
+}
+
 /** Exclui o mês de trabalho com os dias e os pagamentos dele. Devolve o token do desfazer. */
 export async function deleteOvertimeMonth(id: string) {
   return unwrap(await (await overtime()).deleteMonth(id));

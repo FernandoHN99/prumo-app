@@ -1,6 +1,6 @@
 "use client";
 
-import { PencilSimpleIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react/dist/ssr";
+import { CameraIcon, PencilSimpleIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react/dist/ssr";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 
@@ -22,8 +22,8 @@ import { randomId } from "@/lib/random-id";
 import { cn } from "@/lib/utils";
 import type { DietAdjustmentView, DietCheckInView, DietEventView, DietPhaseView, DietPlanDetail } from "@/modules/diet/application/get-diet-view";
 import { formatDateShort } from "@/modules/diet/domain/dates";
-import { CheckInForm, DialogShell, EventForm, Footer, Grid, PlanForm } from "@/modules/diet/ui/diet-dialogs";
-import { EVENT_CATEGORY_LABELS, PHASE_KIND_LABELS } from "@/modules/diet/ui/diet-format";
+import { CheckInForm, DialogShell, EventForm, Footer, Grid, PlanForm, PosePicker, POSES, uploadPhoto, type ChosenPhotos } from "@/modules/diet/ui/diet-dialogs";
+import { EVENT_CATEGORY_LABELS, PHASE_KIND_LABELS, POSE_LABELS } from "@/modules/diet/ui/diet-format";
 import { Field, inputClass } from "@/modules/portfolio/ui/edit-dialogs";
 import { EditToast, type EditToastState } from "@/modules/portfolio/ui/edit-toast";
 
@@ -141,6 +141,82 @@ export function EditCheckInButton({ checkIn, today, label }: { checkIn: DietChec
       </DialogShell>
       {feedback.toast}
     </>
+  );
+}
+
+/** Envia as fotos que faltam num check-in salvo, ou troca o arquivo das que já estão lá (spec 146). */
+export function CheckInPhotosButton({ checkIn }: { checkIn: DietCheckInView }) {
+  const feedback = useFeedback();
+  const [open, setOpen] = useState(false);
+  const empty = !checkIn.photos.some((photo) => POSES.some((pose) => pose === photo.pose));
+
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className={headerButton({ variant: "secondary" })} data-testid="diet-checkin-photos">
+        <CameraIcon aria-hidden="true" size={14} weight="duotone" />
+        {empty ? "Adicionar fotos" : "Adicionar ou trocar"}
+      </button>
+      <DialogShell open={open} onOpenChange={setOpen} title="Fotos do check-in" description={`Do check-in de ${formatDateShort(checkIn.date)}. Trocar uma foto apaga o arquivo anterior.`} testId="diet-checkin-photos-dialog">
+        {open ? <CheckInPhotosForm checkIn={checkIn} onClose={() => setOpen(false)} onDone={feedback.done} /> : null}
+      </DialogShell>
+      {feedback.toast}
+    </>
+  );
+}
+
+function CheckInPhotosForm({ checkIn, onClose, onDone }: { checkIn: DietCheckInView; onClose: () => void; onDone: (result: DietActionResult) => void }) {
+  const [photos, setPhotos] = useState<ChosenPhotos>({});
+  const [fasted, setFasted] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, startSaving] = useTransition();
+  // O id de cada foto nova nasce uma vez: tentar de novo depois de uma falha não duplica as que já subiram.
+  const [newIds] = useState(() => Object.fromEntries(POSES.map((pose) => [pose, randomId()])));
+  const savedOf = (pose: string) => checkIn.photos.find((photo) => photo.pose === pose);
+  const chosen = POSES.filter((pose) => photos[pose]);
+  const adding = chosen.some((pose) => !savedOf(pose));
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+
+    if (chosen.length === 0) {
+      setError("Escolha ao menos uma foto.");
+      return;
+    }
+
+    setError(null);
+    startSaving(async () => {
+      for (const pose of chosen) {
+        const saved = savedOf(pose);
+        // Trocar o arquivo mantém a data, o jejum e a observação da foto.
+        const fields = saved
+          ? { id: saved.id, checkInId: checkIn.id, takenOn: saved.takenOn, pose, fasted: saved.fasted, notes: saved.notes }
+          : { id: newIds[pose], checkInId: checkIn.id, takenOn: checkIn.date, pose, fasted };
+        const upload = await uploadPhoto(fields, photos[pose]!);
+
+        if (!upload.ok) {
+          setError(`A foto (${POSE_LABELS[pose]}) não subiu: ${upload.message}`);
+          return;
+        }
+      }
+
+      onDone({ ok: true, message: chosen.length === 1 ? "Foto salva." : `${chosen.length} fotos salvas.` });
+      onClose();
+    });
+  };
+
+  return (
+    <form onSubmit={submit} noValidate className="flex min-h-0 flex-col">
+      <div className="min-h-0 space-y-3 overflow-y-auto px-5 py-4 sm:px-6">
+        <PosePicker photos={photos} saved={checkIn.photos.map((photo) => photo.pose)} onPick={(pose, file) => setPhotos((current) => ({ ...current, [pose]: file }))} />
+        {adding ? (
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            <input type="checkbox" checked={fasted} onChange={(event) => setFasted(event.target.checked)} />
+            Fotos novas em jejum
+          </label>
+        ) : null}
+      </div>
+      <Footer saving={saving} error={error} onClose={onClose} />
+    </form>
   );
 }
 

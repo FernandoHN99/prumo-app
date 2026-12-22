@@ -5,12 +5,15 @@ import { z } from "zod";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { DIET_RESTORE_LOCK_KEY } from "@/lib/advisory-locks";
 import { SCOPED_USER } from "@/lib/user-db";
+import { chooseGroups, partialGroups, shrunkTable, tablesOfGroups, undeclaredTable } from "@/modules/backup/domain/backup-groups";
 import { BACKUP_FORMAT_PREFIX, currentFormatName } from "@/modules/backup/domain/format-name";
 import { DietEditError, getDietContext } from "@/modules/diet/application/diet-db";
 import { DIET_UNITS, EVENT_CATEGORIES, NUTRITION_SOURCES, PHASE_KINDS, PLAN_KINDS, POSES } from "@/modules/diet/application/diet-input";
 import { dateOnlyToDate, dateToDateOnly, isDateOnly } from "@/modules/diet/domain/dates";
 import {
   DIET_BACKUP_FORMAT,
+  DIET_BACKUP_GROUPS,
+  DIET_BACKUP_PARTIAL_VERSION,
   DIET_BACKUP_SINCE_V2,
   DIET_BACKUP_TABLES,
   DIET_BACKUP_VERSION,
@@ -222,14 +225,16 @@ function serialize(row: DietBackupRow) {
   );
 }
 
-/** Tudo da Dieta do usuário da sessão, numa leitura consistente. */
-export async function exportDietBackup(now = new Date()): Promise<DietBackupFile> {
+/** Tudo da Dieta do usuário da sessão, numa leitura consistente; com `groups`, só o destes grupos (spec 145). */
+export async function exportDietBackup(now = new Date(), groups?: readonly string[]): Promise<DietBackupFile> {
   const { prisma } = await getDietContext();
+  const partial = groups ? partialGroups(DIET_BACKUP_GROUPS, groups) : [];
+  const wanted = tablesOfGroups(DIET_BACKUP_GROUPS, partial.length > 0 ? partial : DIET_BACKUP_GROUPS.map(({ key }) => key));
   const tables = await (prisma as PrismaClient).$transaction(
     async (transaction) => {
       const result = {} as Tables;
 
-      for (const { key } of DIET_BACKUP_TABLES) {
+      for (const { key } of DIET_BACKUP_TABLES.filter((table) => wanted.has(table.key))) {
         result[key] = (await delegate(transaction, key).findMany({ orderBy: { id: "asc" } })).map(serialize);
       }
 
@@ -238,11 +243,16 @@ export async function exportDietBackup(now = new Date()): Promise<DietBackupFile
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000, timeout: 60_000 },
   );
 
-  return { format: DIET_BACKUP_FORMAT, version: DIET_BACKUP_VERSION, exportedAt: now.toISOString(), tables };
+  return partial.length > 0
+    ? { format: DIET_BACKUP_FORMAT, version: DIET_BACKUP_PARTIAL_VERSION, exportedAt: now.toISOString(), groups: partial, tables }
+    : { format: DIET_BACKUP_FORMAT, version: DIET_BACKUP_VERSION, exportedAt: now.toISOString(), tables };
 }
 
-/** Confere o arquivo inteiro, sem gravar. */
-export function parseDietBackup(input: unknown): DietBackupFile {
+/**
+ * Confere o arquivo inteiro, sem gravar. O parcial traz só as tabelas dos grupos que declara; as outras voltam vazias.
+ * `requested`: os grupos a restaurar, entre os do arquivo; sem ele, todos os que o arquivo traz (spec 145).
+ */
+export function parseDietBackup(input: unknown, requested?: unknown): { file: DietBackupFile; chosen: readonly string[] } {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new DietBackupValidationError("O arquivo não é um backup da Dieta.");
   }
@@ -258,9 +268,11 @@ export function parseDietBackup(input: unknown): DietBackupFile {
     );
   }
 
-  if (candidate.version !== 1 && candidate.version !== DIET_BACKUP_VERSION) {
+  const partial = candidate.version === DIET_BACKUP_PARTIAL_VERSION;
+
+  if (candidate.version !== 1 && candidate.version !== DIET_BACKUP_VERSION && !partial) {
     throw new DietBackupValidationError(
-      typeof candidate.version === "number" && candidate.version > DIET_BACKUP_VERSION
+      typeof candidate.version === "number" && candidate.version > DIET_BACKUP_PARTIAL_VERSION
         ? "O backup é de uma versão mais nova do aplicativo."
         : "O backup não informa uma versão conhecida do formato.",
     );
@@ -268,6 +280,12 @@ export function parseDietBackup(input: unknown): DietBackupFile {
 
   if (typeof candidate.exportedAt !== "string" || Number.isNaN(Date.parse(candidate.exportedAt))) {
     throw new DietBackupValidationError("O backup não informa quando foi exportado.");
+  }
+
+  const choice = chooseGroups(DIET_BACKUP_GROUPS, { declared: candidate.groups, partial, requested });
+
+  if (!choice.ok) {
+    throw new DietBackupValidationError(choice.message);
   }
 
   const source = candidate.tables;
@@ -283,12 +301,20 @@ export function parseDietBackup(input: unknown): DietBackupFile {
     throw new DietBackupValidationError(`O backup tem dados que esta área não conhece (${unknownTable}).`);
   }
 
+  const undeclared = partial ? undeclaredTable(DIET_BACKUP_GROUPS, choice.inFile, source) : undefined;
+
+  if (undeclared) {
+    throw new DietBackupValidationError(`O backup traz a tabela ${undeclared}, que não é das partes que ele declara.`);
+  }
+
+  const inFile = tablesOfGroups(DIET_BACKUP_GROUPS, choice.inFile);
   const tables = {} as Tables;
 
   for (const { key } of DIET_BACKUP_TABLES) {
-    // Todas são obrigatórias: um arquivo sem uma delas apagaria os dados dela ao restaurar.
+    // As dos grupos do arquivo são obrigatórias: sem uma delas, restaurar apagaria os dados dela.
     const sent = (source as Record<string, unknown>)[key];
-    const list = candidate.version === 1 && sent === undefined && DIET_BACKUP_SINCE_V2.includes(key) ? [] : sent;
+    const optional = !inFile.has(key) || (candidate.version === 1 && DIET_BACKUP_SINCE_V2.includes(key));
+    const list = optional && sent === undefined ? [] : sent;
 
     if (!Array.isArray(list)) {
       throw new DietBackupValidationError(`O backup não traz a tabela ${key}.`);
@@ -306,7 +332,8 @@ export function parseDietBackup(input: unknown): DietBackupFile {
   }
 
   checkConsistency(tables);
-  return { format: DIET_BACKUP_FORMAT, version: DIET_BACKUP_VERSION, exportedAt: candidate.exportedAt, tables };
+  const version = partial ? DIET_BACKUP_PARTIAL_VERSION : DIET_BACKUP_VERSION;
+  return { file: { format: DIET_BACKUP_FORMAT, version, exportedAt: candidate.exportedAt, tables }, chosen: choice.chosen };
 }
 
 const hasRepeated = (values: unknown[]) => new Set(values).size !== values.length;
@@ -401,8 +428,8 @@ export async function storeDietBackupFile(kind: string, id: string, bytes: Uint8
 function missingFilesWarnings({ missingPhotos, missingPlans }: StoredFiles) {
   const plural = (count: number, one: string, many: string) => (count === 1 ? `1 ${one}` : `${count} ${many}`);
   return [
-    ...(missingPhotos > 0 ? [`${plural(missingPhotos, "foto não está guardada", "fotos não estão guardadas")} nesta conta e não ${missingPhotos === 1 ? "volta" : "voltam"} pelo backup: envie de novo.`] : []),
-    ...(missingPlans > 0 ? [`${plural(missingPlans, "dieta volta", "dietas voltam")} sem o PDF, que não está guardado nesta conta.`] : []),
+    ...(missingPhotos > 0 ? [{ group: "checkIns", message: `${plural(missingPhotos, "foto não está guardada", "fotos não estão guardadas")} nesta conta e não ${missingPhotos === 1 ? "volta" : "voltam"} pelo backup: envie de novo.` }] : []),
+    ...(missingPlans > 0 ? [{ group: "plans", message: `${plural(missingPlans, "dieta volta", "dietas voltam")} sem o PDF, que não está guardado nesta conta.` }] : []),
   ];
 }
 
@@ -440,7 +467,7 @@ async function currentCounts(client: Transaction): Promise<DietBackupCounts> {
 /** Resumo do arquivo ao lado dos dados atuais, sem gravar nada. */
 export async function previewDietBackup(input: unknown): Promise<DietBackupPreview> {
   const { prisma, userId } = await getDietContext();
-  const file = parseDietBackup(input);
+  const { file } = parseDietBackup(input);
   const days = file.tables.dietCheckIns.map((row) => row.date as string).sort();
 
   return {
@@ -485,24 +512,30 @@ async function replaceTakenIds(transaction: Transaction, rows: Tables): Promise<
 
 /**
  * Substitui a Dieta do usuário pela do arquivo, numa transação. Repetir a mesma restauração dá o mesmo resultado. As
- * demais áreas, as áreas ligadas e os arquivos guardados não são tocados.
+ * demais áreas, as áreas ligadas e os arquivos guardados não são tocados. Com `groups`, troca só as tabelas destes grupos e
+ * deixa as outras como estão (spec 145).
  */
-export async function restoreDietBackup(input: unknown, options: { importId?: string } = {}): Promise<DietBackupCounts> {
+export async function restoreDietBackup(input: unknown, options: { importId?: string; groups?: unknown } = {}): Promise<DietBackupCounts> {
   const { prisma, userId } = await getDietContext();
-  const file = parseDietBackup(input);
-  const rows = prepareRows(file.tables, await findStoredFiles(prisma, file.tables, userId));
+  const { file, chosen } = parseDietBackup(input, options.groups);
+  const replaced = tablesOfGroups(DIET_BACKUP_GROUPS, chosen);
+  const tables = DIET_BACKUP_TABLES.filter(({ key }) => replaced.has(key));
+  const restored = Object.fromEntries(DIET_BACKUP_TABLES.map(({ key }) => [key, replaced.has(key) ? file.tables[key] : []])) as Tables;
+  const rows = prepareRows(restored, await findStoredFiles(prisma, restored, userId));
 
   return (prisma as PrismaClient).$transaction(
     async (transaction) => {
       await transaction.$executeRaw`SELECT pg_advisory_xact_lock(${DIET_RESTORE_LOCK_KEY})`;
 
-      for (const { key } of [...DIET_BACKUP_TABLES].reverse()) {
+      const before = await currentCounts(transaction);
+
+      for (const { key } of [...tables].reverse()) {
         await delegate(transaction, key).deleteMany();
       }
 
       const prepared = await replaceTakenIds(transaction, rows);
 
-      for (const { key } of DIET_BACKUP_TABLES) {
+      for (const { key } of tables) {
         const data = prepared[key].map((row) => ({ ...row, userId: SCOPED_USER }));
         for (let start = 0; start < data.length; start += 1_000) {
           await delegate(transaction, key).createMany({ data: data.slice(start, start + 1_000) });
@@ -511,14 +544,20 @@ export async function restoreDietBackup(input: unknown, options: { importId?: st
 
       const counts = await currentCounts(transaction);
       const expected = countsOf(rows);
-      const mismatch = DIET_BACKUP_TABLES.find(({ key }) => counts[key] !== expected[key]);
+      const mismatch = tables.find(({ key }) => counts[key] !== expected[key]);
+
+      const lost = shrunkTable(before, counts, replaced);
+
+      if (lost) {
+        throw new Error(`A restauração de parte da área apagou linhas de ${lost}, que não era para mudar.`);
+      }
 
       if (mismatch) {
         throw new Error(`A restauração gravou ${counts[mismatch.key]} linhas em ${mismatch.key}, e o backup tem ${expected[mismatch.key]}.`);
       }
 
       await transaction.backupImportLog.create({
-        data: { userId: SCOPED_USER, groupId: options.importId ?? randomUUID(), area: "diet", exportedAt: new Date(file.exportedAt), formatVersion: file.version },
+        data: { userId: SCOPED_USER, groupId: options.importId ?? randomUUID(), area: "diet", groups: partialGroups(DIET_BACKUP_GROUPS, chosen), exportedAt: new Date(file.exportedAt), formatVersion: file.version },
       });
 
       return counts;

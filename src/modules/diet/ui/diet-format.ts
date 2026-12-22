@@ -99,5 +99,6 @@ export const HUNGER_LABELS: Record<string, string> = {
   baixo: "Dia baixo",
 };
 
-export const photoUrl = (id: string) => `/api/dieta/fotos/${id}`;
+/** A versão troca o endereço quando o arquivo muda: sem ela, o navegador manteria na tela a imagem antiga. */
+export const photoUrl = (photo: { id: string; version: number }) => `/api/dieta/fotos/${photo.id}?v=${photo.version}`;
 export const planFileUrl = (id: string) => `/api/dieta/planos/${id}/arquivo`;

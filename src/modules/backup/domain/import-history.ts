@@ -13,6 +13,8 @@ export type ImportLogRow = {
   /** Quando o arquivo restaurado foi exportado. */
   exportedAt: Date;
   formatVersion: number;
+  /** As partes restauradas (spec 145); vazio: a área inteira. */
+  groups?: readonly string[];
 };
 
 export type ImportGroup = {
@@ -21,14 +23,16 @@ export type ImportGroup = {
   importedAt: string;
   /** ISO: a primeira exportação entre os arquivos das áreas. */
   exportedAt: string;
-  areas: { area: string; formatVersion: number }[];
+  areas: { area: string; formatVersion: number; groups: readonly string[] }[];
 };
 
 const AREA_ORDER = BACKUP_AREAS.map((area) => area.key as string);
 
-/** O nome da área; uma chave que o app não conhece (de uma versão futura) aparece como está. */
-export function importAreaLabel(area: string) {
-  return BACKUP_AREAS.find((candidate) => candidate.key === area)?.label ?? area;
+/** O nome da área, com as partes restauradas entre parênteses; uma chave que o app não conhece aparece como está. */
+export function importAreaLabel(area: string, groups: readonly string[] = []) {
+  const known = BACKUP_AREAS.find((candidate) => candidate.key === area);
+  const names = groups.map((key) => known?.groups.find((group) => group.key === key)?.label ?? key);
+  return `${known?.label ?? area}${names.length > 0 ? ` (${names.join(", ")})` : ""}`;
 }
 
 function areaRank(area: string) {
@@ -50,7 +54,7 @@ export function groupImports(rows: readonly ImportLogRow[], limit = 12): ImportG
       importedAt: new Date(Math.min(...entries.map((entry) => entry.importedAt.getTime()))).toISOString(),
       exportedAt: new Date(Math.min(...entries.map((entry) => entry.exportedAt.getTime()))).toISOString(),
       areas: entries
-        .map((entry) => ({ area: entry.area, formatVersion: entry.formatVersion }))
+        .map((entry) => ({ area: entry.area, formatVersion: entry.formatVersion, groups: entry.groups ?? [] }))
         .sort((a, b) => areaRank(a.area) - areaRank(b.area) || a.area.localeCompare(b.area)),
     }))
     .sort((a, b) => b.importedAt.localeCompare(a.importedAt))

@@ -17,10 +17,10 @@ export type ExportResult = { ok: true; file: unknown } | { ok: false; message: s
 export type CheckResult = { ok: true; preview: unknown } | { ok: false; message: string };
 export type RestoreResult = { ok: true; counts: Record<string, number> } | { ok: false; message: string };
 
-/** Baixa o arquivo próprio da área, como o link de antes. */
-export async function exportArea(area: BackupArea): Promise<ExportResult> {
+/** Baixa o arquivo próprio da área, como o link de antes; com `groups`, só estas partes dela (spec 145). */
+export async function exportArea(area: BackupArea, groups?: readonly string[]): Promise<ExportResult> {
   try {
-    const response = await fetch(area.exportUrl, { cache: "no-store" });
+    const response = await fetch(groups ? `${area.exportUrl}?grupos=${groups.join(",")}` : area.exportUrl, { cache: "no-store" });
 
     if (!response.ok) {
       const body = (await response.json().catch(() => null)) as { message?: string } | null;
@@ -33,12 +33,15 @@ export async function exportArea(area: BackupArea): Promise<ExportResult> {
   }
 }
 
-async function postRestore(area: BackupArea, mode: "check" | "apply", backup: unknown, importId?: string): Promise<RestoreBody> {
+/** `groups`: as partes da área a trocar; sem elas, tudo o que o arquivo traz. */
+type RestoreOptions = { importId?: string; groups?: readonly string[] };
+
+async function postRestore(area: BackupArea, mode: "check" | "apply", backup: unknown, options: RestoreOptions = {}): Promise<RestoreBody> {
   try {
     const response = await fetch(area.restoreUrl, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ mode, backup, importId }),
+      body: JSON.stringify({ mode, backup, ...options }),
     });
     return (await response.json()) as RestoreBody;
   } catch {
@@ -61,8 +64,8 @@ export async function checkArea(area: BackupArea, backup: unknown): Promise<Chec
  * Substitui os dados da área pelos do arquivo (a rota faz tudo numa transação). O `importId` é o
  * mesmo em todas as áreas de uma importação, para o histórico juntá-las.
  */
-export async function restoreArea(area: BackupArea, backup: unknown, importId?: string): Promise<RestoreResult> {
-  const result = await postRestore(area, "apply", backup, importId);
+export async function restoreArea(area: BackupArea, backup: unknown, options: RestoreOptions = {}): Promise<RestoreResult> {
+  const result = await postRestore(area, "apply", backup, options);
 
   if (result.state === "restored") {
     return { ok: true, counts: result.counts };

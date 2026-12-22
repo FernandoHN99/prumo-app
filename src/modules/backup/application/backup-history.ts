@@ -21,7 +21,7 @@ export async function listBackupImports(): Promise<ImportGroup[]> {
     .findMany({
       orderBy: { importedAt: "desc" },
       take: ROW_LIMIT,
-      select: { groupId: true, area: true, importedAt: true, exportedAt: true, formatVersion: true },
+      select: { groupId: true, area: true, importedAt: true, exportedAt: true, formatVersion: true, groups: true },
     })
     .catch(() => []);
 

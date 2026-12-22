@@ -10,7 +10,6 @@ import { lockMonths } from "@/modules/portfolio/application/month-lock";
 import type {
   AllocationRow,
   CatalogRepository,
-  ClonablePosition,
   CreatedEntities,
   EditableMonthsRepository,
   EditablePositionsRepository,
@@ -32,6 +31,8 @@ import { consumeUndoEntry, readUndoEntry, saveUndoEntry } from "@/modules/portfo
 import { resolveUsdValues } from "@/modules/portfolio/application/usd-transactions";
 import { readMonthQuoteValues } from "@/modules/quotes/application/month-quote-values";
 import { addMonths } from "@/modules/quotes/domain/calendar";
+import { runWithDomainEvents, type TrackAggregate } from "@/core/events/run-with-domain-events";
+import { PrismaPortfolioMonthsRepository } from "@/modules/portfolio/infrastructure/prisma/prisma-month-rollover";
 
 // Adaptadores do Prisma para as portas da edição da carteira (spec 142, F4). O cliente recebido está preso a um usuário
 // (`scopedPrisma`): as tabelas da carteira recebem o filtro sozinhas; as cotações compartilhadas passam sem ele (spec 051).
@@ -168,24 +169,6 @@ export class PrismaEditablePositionsRepository implements EditablePositionsRepos
 
   async setExchangeRate(monthId: string, rate: Prisma.Decimal) {
     await this.db.position.updateMany({ where: { portfolioMonthId: monthId, exchangeRateBrl: { not: null } }, data: { exchangeRateBrl: rate } });
-  }
-
-  clonable(monthId: string): Promise<ClonablePosition[]> {
-    // Posições zeradas, como um título liquidado (spec 059), ficam no mês.
-    return this.db.position.findMany({
-      where: { portfolioMonthId: monthId, quantity: { gt: 0 } },
-      select: {
-        accountId: true,
-        assetId: true,
-        quantity: true,
-        unitPriceBrl: true,
-        exchangeRateBrl: true,
-        totalBrl: true,
-        strategy: true,
-        asset: { select: { quoteSymbol: true, autoIncome: true } },
-        allocations: { select: { assetClass: true, subclass: true, duration: true, weight: true, ratePercent: true } },
-      },
-    });
   }
 
   async createTransaction({ positionId, ...transaction }: NewTransaction) {
@@ -496,9 +479,10 @@ export class PrismaUsdValuation implements UsdValuation {
   }
 }
 
-export function monthEditRepositories(db: Transaction): MonthEditRepositories {
+export function monthEditRepositories(db: Transaction, track: TrackAggregate = () => {}): MonthEditRepositories {
   return {
     months: new PrismaEditableMonthsRepository(db),
+    portfolioMonths: new PrismaPortfolioMonthsRepository(db, track),
     undo: new PrismaMonthUndoRepository(db),
     positions: new PrismaEditablePositionsRepository(db),
     catalog: new PrismaCatalogRepository(db),
@@ -514,7 +498,9 @@ export class PrismaMonthEditUnitOfWork implements UnitOfWork<MonthEditRepositori
   constructor(private readonly prisma: PrismaClient) {}
 
   run<T>(work: (repositories: MonthEditRepositories) => Promise<T>) {
-    return this.prisma.$transaction((transaction) => work(monthEditRepositories(transaction)), { maxWait: 10_000, timeout: 60_000 });
+    return runWithDomainEvents((track) =>
+      this.prisma.$transaction((transaction) => work(monthEditRepositories(transaction, track)), { maxWait: 10_000, timeout: 60_000 }),
+    );
   }
 }
 

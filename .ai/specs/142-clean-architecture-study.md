@@ -127,6 +127,34 @@ AWS) e talvez rodar os jobs no GitHub.
   **Decisão do agente (2026-12-16):** ficam como adaptadores, fora do padrão de casos de uso, o que é borda de entrada
   e saída sem regra de negócio a isolar: os backups de cada área (serialização), o OAuth do MCP (protocolo), as
   concessões de área e a leitura das telas (`get-*.ts`, só consultas). Mudam para o padrão quando ganharem regra.
+- **F7 — Domínio orientado a objeto** (**feita em 2026-12-21**, pedido do usuário: "deixar os pontos de acordo com o que
+  eu havia mandado como referência", já pensando nas notificações por e-mail). Trouxe do `node-nest-forum-api` o que a
+  F0 a F5 tinham deixado de fora:
+  - **Núcleo** (`src/core/entities`, `src/core/events`): `UniqueEntityId`, `Entity`, `AggregateRoot`, `WatchedList` e
+    eventos de domínio (`DomainEvent`, `DomainEvents`, `EventHandler`). Diferença da referência: o agregado guarda os
+    eventos, o **repositório** o marca ao gravá-lo e a unidade de trabalho publica depois do commit
+    (`runWithDomainEvents`) ou descarta no rollback; quem reage não segura a transação nem a desfaz. A inscrição é pela
+    classe do evento (o nome da classe muda no build minificado).
+  - **Investimentos:** `PortfolioMonth` virou agregado, com o dono e as posições numa lista observada
+    (`MonthPositionList` de `MonthPosition`, a mesma conta e ativo é a mesma posição). `openNext` abre o mês seguinte
+    com as regras de cópia (zeradas ficam, o fechamento vira a base, rendimento automático recomeça no dia 1, só a
+    cotação do histórico reprecifica), agora num lugar só para a virada automática e a clonagem manual; o repositório
+    grava só a diferença da lista. As cotações do mês novo saíram para `quotes.carryInto`. `close(at, by)` registra
+    `MonthClosedEvent` (pelo job ou pelo usuário, na tela).
+  - **Notificações** (`src/modules/notifications`): o assinante `OnMonthClosed` chama `SendNotificationUseCase` quando o
+    job fecha um mês (o fechamento feito pelo usuário não notifica). A porta `Notifier` hoje tem só o `LogNotifier`, uma
+    linha no log com o assunto (sem destinatário, porque o log do Actions é público); o e-mail entra como outro
+    adaptador na composição (`registerNotificationSubscribers`).
+  - **Renda e Horas extras:** as portas passaram a receber e devolver agregados (`IncomeMonth` com `Payslip` e
+    `IncomeEntry`; `OvertimeMonth` com `OvertimePayment`), no formato do domínio (competência, data ISO, centavos,
+    centésimos de hora); os mappers do Prisma traduzem. O caso de uso das horas extras não importa mais de
+    `application/overtime-data.ts`. A limpeza do holerite transcrito virou `cleanStatement`, no domínio.
+  - Testes: unitários do núcleo, dos três agregados, do evento e da notificação, com repositórios em memória
+    (`tests/support/in-memory/overtime.ts`, mais os da carteira atualizados); integração inteira igual à base (212
+    passaram, os mesmos 4 pulados).
+  - Fica de fora: os pagamentos das horas extras continuam trocados inteiros (a troca de holerite entre dois pagamentos
+    esbarraria na unicidade com gravação por diferença); a edição de posições e as movimentações seguem nos casos de
+    uso da F4, sem passar pelo agregado.
 - **F6 — Marca de mudança no código** (item 3), quando toda escrita passar pelos repositórios.
 
 O que fica no banco, por decisão proposta: chaves, chaves estrangeiras (inclusive as compostas por usuário),

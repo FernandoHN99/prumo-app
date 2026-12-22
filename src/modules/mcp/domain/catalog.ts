@@ -2,7 +2,7 @@
 // estar numa das duas listas: um teste quebra se aparecer um modelo sem decisão,
 // para dado novo nunca ficar visível (ou escondido) por omissão.
 
-export type AreaId = "investimentos" | "mercado" | "previdencia" | "gastos_familiares" | "recebimentos" | "saude" | "dieta";
+export type AreaId = "investimentos" | "mercado" | "previdencia" | "gastos_familiares" | "recebimentos" | "saude" | "dieta" | "treinos";
 
 export type TableDefinition = {
   /** Nome do modelo no Prisma. */
@@ -16,7 +16,7 @@ export type TableDefinition = {
 };
 
 /** Concessão exigida por área, ligada pelo usuário na Configuração (spec 121); `null`: dado público. */
-export const AREA_MODULES: Record<AreaId, "INVESTMENTS" | "PENSION" | "FAMILY_EXPENSES" | "INCOME" | "HEALTH" | "DIET" | null> = {
+export const AREA_MODULES: Record<AreaId, "INVESTMENTS" | "PENSION" | "FAMILY_EXPENSES" | "INCOME" | "HEALTH" | "DIET" | "TRAINING" | null> = {
   investimentos: "INVESTMENTS",
   mercado: "INVESTMENTS",
   // Sem tabela própria (sai por resumo_previdencia, spec 127): existe para a tela de consentimento.
@@ -25,6 +25,7 @@ export const AREA_MODULES: Record<AreaId, "INVESTMENTS" | "PENSION" | "FAMILY_EX
   recebimentos: "INCOME",
   saude: "HEALTH",
   dieta: "DIET",
+  treinos: "TRAINING",
 };
 
 export const AREA_LABELS: Record<AreaId, string> = {
@@ -35,9 +36,13 @@ export const AREA_LABELS: Record<AreaId, string> = {
   recebimentos: "Renda e horas extras",
   saude: "Saúde: remédios e doses",
   dieta: "Dieta: dietas, check-ins e peso",
+  treinos: "Treinos: gasto de calorias e treinos",
 };
 
 export const EXPOSED_TABLES: readonly TableDefinition[] = [
+  // Treinos (spec 144), sincronizados da Garmin.
+  { model: "TrainingDay", area: "treinos", description: "Gasto de calorias de cada dia (total, ativas, repouso) e passos. O total já inclui os treinos." },
+  { model: "TrainingActivity", area: "treinos", description: "Cada treino: tipo, data, duração, distância, calorias e frequência cardíaca." },
   // Investimentos: a carteira do usuário, mês a mês.
   { model: "Institution", area: "investimentos", description: "Instituições (bancos e corretoras) onde há contas." },
   { model: "Account", area: "investimentos", description: "Contas da carteira, cada uma numa instituição." },

@@ -1,4 +1,5 @@
 import type { Decimal } from "@/core/decimal";
+import type { PortfolioMonthsRepository } from "@/modules/portfolio/application/ports/month-rollover";
 import type { StoredTransactionKind } from "@/modules/portfolio/domain/position-transactions";
 import type { AssetCurrent, AssetState } from "@/modules/portfolio/domain/asset-attributes";
 import type { UsdValues } from "@/modules/portfolio/application/usd-transactions";
@@ -55,18 +56,6 @@ export type PositionForEdit = {
   allocations: { assetClass: string; subclass: string; duration: string }[];
 };
 
-export type ClonablePosition = {
-  accountId: string;
-  assetId: string;
-  quantity: Decimal;
-  unitPriceBrl: Decimal | null;
-  exchangeRateBrl: Decimal | null;
-  totalBrl: Decimal;
-  strategy: string | null;
-  asset: { quoteSymbol: string | null; autoIncome: boolean };
-  allocations: AllocationRow[];
-};
-
 export type NewPosition = {
   monthId: string;
   accountId: string;
@@ -104,8 +93,6 @@ export interface EditablePositionsRepository {
   reprice(positionId: string, unitPriceBrl: Decimal, totalBrl: Decimal): Promise<void>;
   /** Câmbio das posições em dólar do mês. */
   setExchangeRate(monthId: string, rate: Decimal): Promise<void>;
-  /** Posições com quantidade da competência, para a clonagem. */
-  clonable(monthId: string): Promise<ClonablePosition[]>;
   createTransaction(transaction: NewTransaction): Promise<void>;
   countTransactionsWithNotePrefix(positionId: string, prefix: string): Promise<number>;
   /** Rendimentos registrados que não vieram do cálculo automático. */
@@ -263,6 +250,8 @@ export interface VerifiedTickers {
 
 export type MonthEditRepositories = {
   months: EditableMonthsRepository;
+  /** O mês como agregado (posições e evento de fechamento), o mesmo repositório da virada (spec 142, F7). */
+  portfolioMonths: PortfolioMonthsRepository;
   undo: MonthUndoRepository;
   positions: EditablePositionsRepository;
   catalog: CatalogRepository;

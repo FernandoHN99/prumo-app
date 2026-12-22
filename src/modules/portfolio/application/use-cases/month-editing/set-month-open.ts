@@ -18,20 +18,27 @@ export class SetMonthOpenUseCase {
 
   execute({ monthId, open }: { monthId: string; open: boolean }): Promise<Either<MonthEditError, void>> {
     return expected(() =>
-      this.unitOfWork.run(async ({ months }) => {
+      this.unitOfWork.run(async ({ months, portfolioMonths }) => {
         // Lê o status já travado: uma edição em andamento termina antes de o mês fechar (spec 117).
         await months.lock([monthId]);
-        const month = await months.findById(monthId);
+        const month = await portfolioMonths.findById(monthId);
 
         if (!month) {
           throw new MonthEditError("Esta competência não existe.");
         }
 
-        if ((month.status === "DRAFT") === open) {
+        if (month.isOpen === open) {
           throw new MonthEditError(open ? "Este mês já está aberto." : "Este mês já está fechado.");
         }
 
-        await months.setStatus(month.id, open ? "DRAFT" : "REVIEWED", open ? month.closedAt : (month.closedAt ?? this.clock.now()));
+        // Fechar registra "competência fechada", publicado depois do commit.
+        if (open) {
+          month.reopen();
+        } else {
+          month.close(this.clock.now(), "user");
+        }
+
+        await portfolioMonths.save(month);
       }),
     );
   }

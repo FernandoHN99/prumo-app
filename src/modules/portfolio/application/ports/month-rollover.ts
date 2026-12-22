@@ -1,5 +1,5 @@
+import type { Decimal } from "@/core/decimal";
 import type { ClosingQuote, DailyQuoteRow } from "@/modules/portfolio/domain/month-closing";
-import type { GeneratedMonthView } from "@/modules/portfolio/domain/month-rollover";
 import type { PortfolioMonth } from "@/modules/portfolio/domain/portfolio-month";
 
 // Portas da virada e do fechamento automáticos (spec 141, piloto da spec 142): o que o caso de uso precisa, sem dizer
@@ -16,18 +16,14 @@ export interface PortfolioMonthsRepository {
   /** Meses criados sozinhos cujo aviso o usuário ainda não viu (D4). */
   findUnacknowledgedCreations(): Promise<PortfolioMonth[]>;
   findById(id: string): Promise<PortfolioMonth | null>;
+  /** Carrega as posições gravadas do mês no agregado. */
+  loadPositions(month: PortfolioMonth): Promise<void>;
+  /** Grava um mês novo com as posições da lista observada. */
+  create(month: PortfolioMonth): Promise<void>;
+  /** Grava status, fechamento, aviso e a diferença das posições. */
   save(month: PortfolioMonth): Promise<void>;
   /** Primeira competência de um usuário novo, vazia e aberta (spec 055). */
   createFirst(month: Date): Promise<PortfolioMonth>;
-  /**
-   * Cria `month` a partir de `source`: posições, rateios e cotações, como a virada de sempre (spec 021). `automatic`
-   * marca a criação sem pedido do usuário, que o app avisa.
-   */
-  createFrom(
-    source: PortfolioMonth,
-    month: Date,
-    options: { today: Date; automatic: boolean; at: Date },
-  ): Promise<{ month: PortfolioMonth; view: Omit<GeneratedMonthView, "isCurrent"> }>;
 }
 
 export interface MonthPositionsRepository {
@@ -46,7 +42,14 @@ export interface MonthQuotesRepository {
   manualSymbols(month: PortfolioMonth): Promise<string[]>;
   /** Grava as cotações de fechamento como as do mês, sem trocar uma mais recente. */
   recordClosing(month: PortfolioMonth, quotes: readonly ClosingQuote[]): Promise<void>;
+  /**
+   * Grava as cotações do mês `month` a partir das de `source` (spec 021) e devolve, por símbolo, o valor e se veio do
+   * histórico diário do mês (só essa reprecifica a posição).
+   */
+  carryInto(source: PortfolioMonth, month: Date, today: Date, positionSymbols: readonly string[]): Promise<Map<string, CarriedQuote>>;
 }
+
+export type CarriedQuote = { valueBrl: Decimal; fromHistory: boolean };
 
 export type MonthRolloverRepositories = {
   months: PortfolioMonthsRepository;

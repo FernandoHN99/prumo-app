@@ -35,6 +35,8 @@ todas as chaves, e o `pnpm dev` recusa subir com o banco apontando para o Neon
 | `R2_ENDPOINT` | `.env.local` | endereço S3 no lugar do R2: o MinIO do `compose.yaml` (`http://127.0.0.1:9000`) |
 | `LOCAL_STORAGE_USER`, `LOCAL_STORAGE_PASSWORD`, `LOCAL_STORAGE_BUCKET` | `.env.local` | credenciais e bucket que o `compose.yaml` cria no MinIO; iguais às `R2_*` do `.env` local |
 | `DOCUMENT_STORAGE_DIR` | `.env.local` (opcional) | guarda os anexos numa pasta local |
+| `GARMIN_SYNC_USER_EMAIL` | `.env.local` (e `.env`, para a produção) | conta que recebe os treinos do `pnpm garmin:sync` |
+| `GARMIN_MCP_COMMAND` | ambiente (opcional) | comando do MCP da Garmin; padrão `uvx garmin-personal-mcp@0.5.0` (versão fixa; atualizar é trocar aqui e no script) |
 | `MCP_EXTRA_REDIRECT_URIS` | `.env.local`, `.env` e Vercel | endereços de retorno extras do OAuth do MCP |
 
 ## Testes (`.env.test`)
@@ -59,6 +61,16 @@ pnpm auth:access grant voce@exemplo.com previdencia
 ```
 
 (`pnpm auth:access list` mostra as concessões; o cabeçalho de `scripts/access.ts` lista as áreas.)
+
+## Sincronização da Garmin (Mac)
+
+Os Treinos ([spec 144](../.ai/specs/144-health-training-garmin.md)) vêm do MCP da Garmin desta máquina, já autorizado, com a área
+Treinos ligada na conta:
+
+- `pnpm garmin:sync`: últimos 14 dias (na primeira vez, tudo); `--desde AAAA-MM-DD` relê desde a data;
+- `pnpm garmin:schedule install [HH:MM]`: agenda uma vez por dia (padrão 07:10) e ao entrar no Mac; `status` e `remove`;
+  o log fica em `~/Library/Logs/prumo-garmin-sync.log`;
+- contra a produção, os dois com `ENV_FILE=.env` na frente.
 
 ## GitHub Actions
 

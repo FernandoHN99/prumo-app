@@ -157,3 +157,25 @@ test("barra recolhida: só ícones, com as telas do grupo aberto e o nome no tit
   await page.getByTestId("area-sidebar-toggle").click();
   await expect(sidebar).not.toHaveAttribute("data-collapsed", "true");
 });
+
+test("a barra lateral fica fixa e rola separada da página", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chrome", "A barra fixa é do computador.");
+
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await page.goto("/configuracao");
+  const sidebar = page.getByTestId("area-sidebar");
+  const nav = sidebar.getByRole("navigation", { name: "Áreas" });
+  const investments = nav.getByTestId("area-link-investments");
+  if ((await investments.getAttribute("aria-expanded")) === "false") await investments.click();
+
+  // Rolar o menu até o fim não leva a página junto.
+  await nav.hover();
+  for (let turn = 0; turn < 8; turn++) await page.mouse.wheel(0, 300);
+  await expect.poll(() => nav.evaluate((element) => element.scrollTop + element.clientHeight >= element.scrollHeight - 1)).toBe(true);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  // Rolar a página até o fim não tira a barra do lugar.
+  await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  expect(await sidebar.boundingBox()).toMatchObject({ y: 0, height: 420 });
+});

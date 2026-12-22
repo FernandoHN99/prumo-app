@@ -26,7 +26,7 @@ export class GetRolloverNoticeUseCase {
     const closedMonth = addMonths(pending[0].referenceDate, -1);
 
     return right({
-      monthIds: pending.map((month) => month.id),
+      monthIds: pending.map((month) => month.id.toString()),
       months: pending.map((month) => toMonthParam(month.referenceDate)),
       closedMonth: toMonthParam(closedMonth),
       closingDay: toDateKey(lastDayOf(closedMonth)),

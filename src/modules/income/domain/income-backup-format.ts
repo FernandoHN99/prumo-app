@@ -1,3 +1,5 @@
+import type { BackupGroup } from "@/modules/backup/domain/backup-groups";
+
 // Backup de Recebimentos (spec 092): um arquivo próprio, separado do backup da
 // carteira e do de Gastos familiares. Restaurar um nunca apaga os outros. O
 // arquivo leva só os dados do usuário, sem o usuário, e nunca concessões,
@@ -5,10 +7,12 @@
 
 export const INCOME_BACKUP_FORMAT = "prumo-recebimentos";
 export const INCOME_BACKUP_VERSION = 8;
+/** O arquivo com só alguns grupos da área (spec 145): as tabelas da versão 8, mais `groups`. A próxima mudança de formato pula este número. */
+export const INCOME_BACKUP_PARTIAL_VERSION = 9;
 
 /**
  * Versões que a restauração aceita. A 1 (spec 092) não tem `incomeHourRecords`
- * (tabela ausente vale como vazia) e as versões 1 e 2 não têm `taxable` nos
+ * (`INCOME_BACKUP_TABLE_SINCE`) e as versões 1 e 2 não têm `taxable` nos
  * holerites: a conversão o preenche pelo tipo, como a regra era antes (spec 095).
  * Até a 3 não há horas extras (spec 098): as tabelas de horas extras ficam
  * vazias e as horas declaradas e trabalhadas das linhas do holerite, que nunca
@@ -41,6 +45,34 @@ export const INCOME_BACKUP_TABLES = [
 
 export type IncomeBackupTableKey = (typeof INCOME_BACKUP_TABLES)[number]["key"];
 
+/** As partes que se exportam e se restauram sozinhas (spec 145). */
+export const INCOME_BACKUP_GROUPS = [
+  {
+    key: "income",
+    label: "Recebimentos",
+    tables: ["incomeMonths", "incomePayslips", "incomeEntries", "incomeDocuments", "incomeHourRecords", "incomeStatements", "incomeStatementLines"],
+  },
+  { key: "overtime", label: "Horas extras", tables: ["overtimeRules", "overtimeMonths", "overtimeDays", "overtimePayments"] },
+] as const satisfies readonly BackupGroup<IncomeBackupTableKey>[];
+
+/**
+ * A versão em que cada tabela entrou no arquivo. Num arquivo mais antigo ela vale como vazia; da versão dela em diante é
+ * obrigatória, porque restaurar sem ela apagaria os dados (spec 145).
+ */
+export const INCOME_BACKUP_TABLE_SINCE: Record<IncomeBackupTableKey, number> = {
+  incomeMonths: 1,
+  incomePayslips: 1,
+  incomeHourRecords: 2,
+  overtimeRules: 4,
+  overtimeMonths: 4,
+  overtimeDays: 4,
+  overtimePayments: 4,
+  incomeEntries: 5,
+  incomeDocuments: 6,
+  incomeStatements: 8,
+  incomeStatementLines: 8,
+};
+
 export type IncomeBackupRow = Record<string, unknown>;
 
 export type IncomeBackupFile = {
@@ -48,6 +80,8 @@ export type IncomeBackupFile = {
   /** A versão do arquivo; a exportação sempre grava a atual. */
   version: number;
   exportedAt: string;
+  /** Só no arquivo parcial (`INCOME_BACKUP_PARTIAL_VERSION`), que traz apenas as tabelas destes grupos. */
+  groups?: string[];
   tables: Record<IncomeBackupTableKey, IncomeBackupRow[]>;
 };
 
@@ -63,7 +97,7 @@ export type IncomeBackupPreview = {
   current: IncomeBackupCounts;
   warnings?: string[];
   /** PDFs que não estão guardados nesta conta: só voltam se o backup os trouxer (.zip, spec 138). */
-  fileWarnings?: string[];
+  fileWarnings?: { group: string; message: string }[];
 };
 
 export type IncomeRestoreResponse =

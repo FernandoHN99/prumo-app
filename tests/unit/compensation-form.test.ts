@@ -3,7 +3,8 @@ import { test } from "node:test";
 
 import { equivalentPj } from "@/modules/compensation/domain/comparison";
 import { pjNet } from "@/modules/compensation/domain/pj";
-import { computeHorizons, DEFAULT_FORM, parseForm, sanitizeDraft, type FormState } from "@/modules/compensation/ui/form-model";
+import { cltPjForm } from "@/modules/mcp/application/calculator-tools";
+import { computeHorizons, DEFAULT_FORM, parseForm, sanitizeDraft, type FormState } from "@/modules/compensation/application/form-model";
 
 // Spec 114: o modelo do formulário, do texto digitado às ofertas do domínio e aos três prazos.
 
@@ -153,4 +154,12 @@ test("a nota do PJ acima do limite do Simples chega à conta de cada prazo como 
 
   assert.ok(over[1].result.ok && over[1].result.pj.exceedsSimplesLimit);
   assert.ok(normal[1].result.ok && !normal[1].result.pj.exceedsSimplesLimit);
+});
+
+test("MCP: os argumentos de calcular_clt_pj viram o mesmo formulário da tela", () => {
+  assert.deepEqual(cltPjForm({ partir_de: "clt", valor: 8500.5 }), { ...DEFAULT_FORM, cltAmount: "8500,50" });
+  assert.deepEqual(
+    cltPjForm({ partir_de: "pj", valor: 15000, valor_e: "liquido", clt: { va_vr: 1000 }, pj: { reajuste_anual_pct: 4.5 }, premissas: { aliquota_livre_pct: 10, saque_aniversario: false } }),
+    { ...DEFAULT_FORM, origin: "pj", pjBasis: "net", pjInvoice: "15000,00", cltMeal: "1000,00", pjRaise: "4.5", regime: "flat", flatRate: "10", fgtsBirthday: "no" },
+  );
 });

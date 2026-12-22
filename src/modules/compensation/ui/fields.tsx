@@ -7,7 +7,7 @@ import { adornmentClass } from "@/components/ui/field";
 import { cn } from "@/lib/utils";
 import { formatAmountInput, MAX_AMOUNT_CENTS, parseAmountInput } from "@/lib/money";
 import { MoneyInput } from "@/modules/income/ui/month-fields";
-import type { FieldName, FormState } from "@/modules/compensation/ui/form-model";
+import type { FieldName, FormState } from "@/modules/compensation/application/form-model";
 import { inputClass } from "@/modules/portfolio/ui/edit-dialogs";
 
 // Campos da calculadora CLT × PJ (spec 114): rótulo pequeno em cima, campo de 16 px no celular

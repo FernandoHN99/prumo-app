@@ -87,6 +87,8 @@ const INCOME_TOOLS = [
   "salvar_hora_extra",
   "apagar_horas_extras_mes",
   "salvar_regras_horas_extras",
+  "corrigir_dias_folha",
+  "apagar_pdf_holerite",
 ];
 
 const payslip = (month: string, overrides: Record<string, unknown> = {}) => ({
@@ -163,7 +165,7 @@ const areaOf = async (userId: string) =>
     statementLines: await prisma.incomeStatementLine.findMany({ where: { userId }, orderBy: { id: "asc" } }),
   });
 
-test("tools/list: as de Recebimentos só aparecem com o escopo de escrita, sem anexos nem folha, anotadas e com esquema válido", { skip: !isolated }, async () => {
+test("tools/list: as de Recebimentos só aparecem com o escopo de escrita, sem enviar anexos nem folha, anotadas e com esquema válido", { skip: !isolated }, async () => {
   const read = (await rpc(principalOf(alice, "leitura"), "tools/list")).result as { tools: { name: string }[] };
   assert.ok(!read.tools.some((tool) => INCOME_TOOLS.includes(tool.name)));
 
@@ -181,13 +183,13 @@ test("tools/list: as de Recebimentos só aparecem com o escopo de escrita, sem a
 
   assert.deepEqual(
     income.filter((tool) => tool.annotations.destructiveHint).map((tool) => tool.name),
-    ["apagar_mes_recebimento", "apagar_holerite_detalhado", "apagar_horas_extras_mes"],
+    ["apagar_mes_recebimento", "apagar_holerite_detalhado", "apagar_horas_extras_mes", "apagar_pdf_holerite"],
   );
   const properties = (name: string) => Object.keys(income.find((tool) => tool.name === name)!.inputSchema.properties);
   assert.ok(properties("apagar_mes_recebimento").includes("confirmacao"));
   assert.ok(properties("apagar_horas_extras_mes").includes("confirmacao"));
   assert.ok(!properties("salvar_mes_recebimento").includes("confirmacao"));
-  // Sem anexos (PDF) e sem folha: o MCP não oferece os campos da tela que mexem neles.
+  // Sem enviar PDF nem folha: estas duas não oferecem os campos da tela que mexem neles.
   assert.ok(!properties("salvar_mes_recebimento").includes("documentIds"));
   assert.ok(!properties("salvar_mes_recebimento").includes("removeDocumentIds"));
   for (const hidden of ["attached", "dayTypes", "payments"]) assert.ok(!properties("salvar_hora_extra").includes(hidden), hidden);

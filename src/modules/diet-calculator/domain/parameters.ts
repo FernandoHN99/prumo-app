@@ -61,3 +61,14 @@ export const PROFILE_LIMITS = {
   weightKg: { min: 30, max: 300 },
   heightCm: { min: 100, max: 250 },
 } as const;
+
+/** Faixas aceitas nos ajustes. */
+export const COEFFICIENT_LIMITS: Record<keyof Coefficients, { min: number; max: number }> = {
+  proteinLoss: { min: 0, max: 5 },
+  proteinMaintain: { min: 0, max: 5 },
+  proteinGain: { min: 0, max: 5 },
+  fatMale: { min: 0, max: 5 },
+  fatFemale: { min: 0, max: 5 },
+  deficitPercent: { min: 0, max: 50 },
+  surplusKcal: { min: 0, max: 1500 },
+};

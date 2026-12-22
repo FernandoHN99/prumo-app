@@ -21,10 +21,18 @@ aprovadas.
 
 ## 1. Arquiteto: entender (contexto mínimo)
 
-1. `git status` e a branch. Arquivos já modificados são de outro trabalho:
-   preserve-os; se a tarefa precisar editar um deles, mantenha o conteúdo e
-   limite o novo diff ao necessário. Nada de `reset`, `clean`, `stash`, troca de
-   branch nem commit.
+1. `git status`, `git worktree list` e a branch. Arquivos já modificados são de
+   outro trabalho: preserve-os; se a tarefa precisar editar um deles, mantenha o
+   conteúdo e limite o novo diff ao necessário. Nada de `reset`, `clean`,
+   `stash`, troca de branch nem commit na pasta principal (só o `git merge` da
+   tarefa, no fim).
+   **Worktree por tarefa, sempre:** toda tarefa que edita arquivos vai para um
+   worktree próprio, criado a partir da `dev` na pasta irmã:
+   `git worktree add ../wt-<tarefa> -b <tarefa> dev`. Edite, teste e commite só
+   nele; a pasta principal só recebe o `git merge` da tarefa, rodado nela.
+   Motivo: vários chats editando direto a pasta da `dev` misturavam alterações,
+   e cada um encontrava arquivos que não eram seus. A regra completa está em
+   [Branches](../../../docs/git-workflow.md#branches).
 2. Leia nesta ordem, parando quando bastar: o `AGENTS.md` (já carregado) →
    `.ai/specs/README.md` para achar a spec da área → essa spec → os `AGENTS.md`
    da subárvore → o código. Para o estado de uma área, só a seção dela em
@@ -95,14 +103,17 @@ etapas rotineiras. Decisões técnicas seguras e reversíveis dentro do plano s�
 suas. Mudança material de escopo ou decisão de produto volta ao arquiteto e à
 aprovação antes da implementação dependente.
 
-Fora da autorização, sempre: commit, push, merge, publicação, alteração em
+Fora da autorização, sempre: commit, merge, push e publicação (autorizar o commit na
+`dev` autoriza os três para a tarefa), alteração em
 produção, ação destrutiva e serviço pago. Decisão de produto que dependa do
 usuário: pergunte antes da implementação dependente.
 
 - Ambiente local: `pnpm install`, `pnpm db:migrate`, `pnpm db:generate` e
   reiniciar o `pnpm dev` só quando a mudança exigir.
 - Gravação em teste: schema de teste (`pnpm db:test-schema`) e `E2E_BASE_URL`,
-  nunca os dados reais. Sem chamadas a serviços pagos.
+  nunca os dados reais. Sem chamadas a serviços pagos. Antes de rodar um e2e
+  que grava, confira se outro chat não está usando o mesmo schema de teste; se
+  estiver, espere ou pergunte ao usuário.
 - Duas tentativas sem avanço no mesmo problema: mude a abordagem ou delegue a
   investigação.
 
@@ -115,7 +126,9 @@ link, critérios, verificações, modo leitura ou escrita), nunca o histórico.
 Fase de saída longa (atualizar fixtures, rodar e2e, revisão) vai para
 subagente de contexto limpo, que devolve só o resumo; modelo mais barato se for
 mecânica. Leia arquivo grande com `grep` e `offset`/`limit`.
-Um escritor por arquivo; revisor é somente leitura e recebe o pacote de revisão
+Subagente que escreve código recebe um worktree próprio, criado a partir da
+`dev`; nunca dois escritores na mesma pasta. Um escritor por arquivo; revisor é
+somente leitura e recebe o pacote de revisão
 da tarefa (receita no documento do fluxo: inclui arquivos novos e em staging,
 sem commit). Worktree
 parte do `HEAD` e não leva alterações não commitadas. Sem delegação recursiva e
@@ -168,7 +181,32 @@ o cenário no navegador (Playwright como base, agent-browser como complemento
 opcional). Não invente comandos e não declare sucesso sem evidência. Diferencie
 falha preexistente da introduzida.
 
+**Validação do usuário (tela, fluxo, comportamento).** Quando o resultado pede
+que o usuário veja e teste, ele valida no worktree da tarefa, antes do merge na
+`dev`:
+
+1. No worktree, copie da pasta principal só o `.env.local` e o `.env.test`
+   (nunca o `.env`, que é o da produção) e rode `pnpm install` (o `postinstall`
+   gera o cliente do Prisma).
+2. Suba o servidor numa porta livre a partir de 3200 (de 3000 a 3150 e a 4020
+   são dos [servidores fixos](../../../docs/ai-workflow.md#servidores-de-teste-claudelaunchjson)):
+   `AUTH_ALLOWED_HOSTS=localhost:<porta>,127.0.0.1:<porta> mise exec node@24.20.0 -- pnpm exec next dev -p <porta>`.
+3. Mande ao usuário `http://127.0.0.1:<porta>` (não `localhost`, cujo cookie é o
+   mesmo do :3000 e trocaria a sessão dele), a conta de sempre e o roteiro do
+   que conferir.
+4. Banco: o `.env.local` aponta para os dados locais dele (`public`), os mesmos
+   do :3000, o que basta para conferir telas. Se a tarefa tem migração ou a
+   validação grava, suba com `DATABASE_URL="$(pnpm --silent db:test-schema url teste)"`
+   e aplique a migração só no schema `teste`; o `public` só a recebe depois do
+   merge.
+5. Aprovado: pare o servidor que você subiu e siga a cascata sem nova pergunta:
+   commit, merge e push da `dev`, PR para a `main`, merge, pós-deploy e remoção do
+   worktree e da branch ([Aprovação](../../../docs/git-workflow.md#aprovação-do-usuário),
+   [Publicação](../../../docs/git-workflow.md#publicação-um-pr-por-tarefa)).
+   Com problema: corrija no worktree; o servidor recarrega sozinho.
+
 Entregue com: mudanças e arquivos principais; verificações e resultados; as
 voltas de revisão e o que cada uma achou (uma linha por volta); revisão
-independente, se houve; limites e bloqueios reais; mensagem de commit
+independente, se houve; limites e bloqueios reais; migrações, riscos e passos de
+antes e depois do deploy; mensagem de commit
 sugerida, **sem executar** o commit (`docs/git-workflow.md`).

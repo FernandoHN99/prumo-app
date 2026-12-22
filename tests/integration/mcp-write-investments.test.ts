@@ -111,7 +111,7 @@ test("verificar_ticker recusa o que não tem cotação sem gastar a cota dos pro
 
 test("toda ferramenta do MCP é chamada por algum teste de integração", async () => {
   const { readdirSync, readFileSync } = await import("node:fs");
-  const source = readdirSync("tests/integration").filter((name) => name.startsWith("mcp")).map((name) => readFileSync(`tests/integration/${name}`, "utf8")).join("\n");
+  const source = readdirSync("tests/integration").filter((name) => name.endsWith(".test.ts")).map((name) => readFileSync(`tests/integration/${name}`, "utf8")).join("\n");
   // Uma chamada passa os argumentos depois do nome; as listas de nomes, não.
   const uncalled = TOOLS.map((tool) => tool.name).filter((name) => !new RegExp(`"${name}",\\s*[^"\\s\\]]|\\["[^\\n]*"${name}"[^\\n]*\\]\\) \\{`).test(source));
   assert.deepEqual(uncalled, []);

@@ -1,4 +1,5 @@
 import { PortfolioMonthStatus, Prisma, type PrismaClient } from "@/generated/prisma/client";
+import { runWithDomainEvents, type TrackAggregate } from "@/core/events/run-with-domain-events";
 import type { UnitOfWork } from "@/core/unit-of-work";
 import { MONTH_ROLLOVER_LOCK_KEY } from "@/lib/advisory-locks";
 import { SCOPED_USER } from "@/lib/scoped-prisma";
@@ -10,11 +11,10 @@ import type {
   MonthRolloverRepositories,
   PortfolioMonthsRepository,
 } from "@/modules/portfolio/application/ports/month-rollover";
-import { autoIncomeParts } from "@/modules/portfolio/domain/fixed-income-policy";
 import type { ClosingQuote } from "@/modules/portfolio/domain/month-closing";
 import type { PortfolioMonth } from "@/modules/portfolio/domain/portfolio-month";
 import { lastDayOf, toDateKey } from "@/modules/quotes/domain/calendar";
-import { PORTFOLIO_MONTH_SELECT, PortfolioMonthMapper } from "@/modules/portfolio/infrastructure/prisma/portfolio-month-mapper";
+import { MONTH_POSITION_SELECT, MonthPositionMapper, PORTFOLIO_MONTH_SELECT, PortfolioMonthMapper } from "@/modules/portfolio/infrastructure/prisma/portfolio-month-mapper";
 
 // Adaptadores do Prisma para as portas da virada (spec 141, piloto da spec 142). O cliente recebido já está preso a um
 // usuário (`scopedPrisma`): as tabelas da carteira recebem o filtro sozinhas, e as cotações compartilhadas passam sem
@@ -22,10 +22,12 @@ import { PORTFOLIO_MONTH_SELECT, PortfolioMonthMapper } from "@/modules/portfoli
 
 type Transaction = Prisma.TransactionClient;
 
-const toMonthParam = (month: Date) => toDateKey(month).slice(0, 7);
-
 export class PrismaPortfolioMonthsRepository implements PortfolioMonthsRepository {
-  constructor(private readonly db: Transaction) {}
+  /** `track` entrega à unidade de trabalho o agregado gravado, para os eventos dele saírem depois do commit. */
+  constructor(
+    private readonly db: Transaction,
+    private readonly track: TrackAggregate = () => {},
+  ) {}
 
   async lockRollover() {
     await this.db.$executeRaw`SELECT pg_advisory_xact_lock(${MONTH_ROLLOVER_LOCK_KEY})`;
@@ -34,7 +36,7 @@ export class PrismaPortfolioMonthsRepository implements PortfolioMonthsRepositor
   async lock(months: readonly PortfolioMonth[]) {
     await lockMonths(
       this.db,
-      months.map((month) => month.id),
+      months.map((month) => month.id.toString()),
     );
   }
 
@@ -66,8 +68,45 @@ export class PrismaPortfolioMonthsRepository implements PortfolioMonthsRepositor
     return row ? PortfolioMonthMapper.toDomain(row) : null;
   }
 
+  async loadPositions(month: PortfolioMonth) {
+    const rows = await this.db.position.findMany({
+      where: { portfolioMonthId: month.id.toString() },
+      orderBy: { id: "asc" },
+      select: MONTH_POSITION_SELECT,
+    });
+    month.loadPositions(rows.map(MonthPositionMapper.toDomain));
+  }
+
+  async create(month: PortfolioMonth) {
+    await this.db.portfolioMonth.create({ data: { ...PortfolioMonthMapper.toCreate(month), userId: SCOPED_USER } });
+    await this.savePositions(month);
+    this.track(month);
+  }
+
   async save(month: PortfolioMonth) {
-    await this.db.portfolioMonth.updateMany({ where: { id: month.id }, data: PortfolioMonthMapper.toUpdate(month) });
+    await this.db.portfolioMonth.updateMany({ where: { id: month.id.toString() }, data: PortfolioMonthMapper.toUpdate(month) });
+    await this.savePositions(month);
+    this.track(month);
+  }
+
+  /** Só a diferença da lista observada: as posições que entraram (com o rateio) e as que saíram. */
+  private async savePositions(month: PortfolioMonth) {
+    const monthId = month.id.toString();
+    const added = month.positions.getNewItems();
+    const removed = month.positions.getRemovedItems();
+
+    if (removed.length > 0) {
+      await this.db.position.deleteMany({ where: { portfolioMonthId: monthId, id: { in: removed.map((position) => position.id.toString()) } } });
+    }
+
+    if (added.length > 0) {
+      await this.db.position.createMany({ data: added.map((position) => ({ ...MonthPositionMapper.toPrisma(position, monthId), userId: SCOPED_USER })) });
+      const allocations = added.flatMap(MonthPositionMapper.allocationsToPrisma);
+
+      if (allocations.length > 0) {
+        await this.db.positionAllocation.createMany({ data: allocations.map((allocation) => ({ ...allocation, userId: SCOPED_USER })) });
+      }
+    }
   }
 
   async createFirst(month: Date) {
@@ -78,35 +117,65 @@ export class PrismaPortfolioMonthsRepository implements PortfolioMonthsRepositor
     return PortfolioMonthMapper.toDomain(row);
   }
 
-  /**
-   * Copia `source` para `month` (spec 021): posições com quantidade, rateios e as cotações do mês. Uma cotação do
-   * histórico diário dentro do mês novo reprecifica a posição; sem ela, repete a do mês anterior, marcada como
-   * repetida. Renda fixa pelo CDI: a origem fecha até o dia 1 do mês novo, e o fechamento vira a base (spec 060).
-   */
-  async createFrom(source: PortfolioMonth, month: Date, { today, automatic, at }: { today: Date; automatic: boolean; at: Date }) {
-    const transaction = this.db;
-    await valueCdiPositions(transaction, { where: { portfolioMonthId: source.id }, asOf: toDateKey(month) });
+}
 
-    const [positions, sharedQuotes, manualQuotes] = await Promise.all([
-      // Uma posição zerada, como um título liquidado (spec 059), não passa ao mês seguinte.
-      transaction.position.findMany({
-        where: { portfolioMonthId: source.id, quantity: { gt: 0 } },
-        orderBy: { id: "asc" },
-        select: {
-          accountId: true,
-          assetId: true,
-          quantity: true,
-          unitPriceBrl: true,
-          exchangeRateBrl: true,
-          totalBrl: true,
-          strategy: true,
-          asset: { select: { quoteSymbol: true, autoIncome: true } },
-          allocations: {
-            orderBy: { id: "asc" },
-            select: { assetClass: true, subclass: true, duration: true, weight: true, ratePercent: true },
-          },
-        },
-      }),
+export class PrismaMonthPositionsRepository implements MonthPositionsRepository {
+  constructor(private readonly db: Transaction) {}
+
+  async quotedSymbols(month: PortfolioMonth) {
+    const positions = await this.db.position.findMany({
+      where: { portfolioMonthId: month.id.toString() },
+      select: { exchangeRateBrl: true, asset: { select: { quoteSymbol: true } } },
+    });
+    const symbols = new Set(positions.map((position) => position.asset.quoteSymbol).filter((symbol): symbol is string => Boolean(symbol)));
+
+    if (positions.some((position) => position.exchangeRateBrl !== null)) {
+      symbols.add("USD");
+    }
+
+    return [...symbols].sort();
+  }
+
+  async valueIncome(month: PortfolioMonth, asOf: Date) {
+    await valueCdiPositions(this.db, { where: { portfolioMonthId: month.id.toString() }, asOf: toDateKey(asOf) });
+  }
+
+  async reprice(month: PortfolioMonth, quotes: readonly ClosingQuote[]) {
+    for (const quote of quotes) {
+      const price = new Prisma.Decimal(quote.valueBrl);
+      const positions = await this.db.position.findMany({
+        where: { portfolioMonthId: month.id.toString(), asset: { quoteSymbol: quote.symbol } },
+        select: { id: true, quantity: true },
+      });
+
+      for (const position of positions) {
+        await this.db.position.update({
+          where: { id: position.id },
+          data: { unitPriceBrl: price, totalBrl: position.quantity.mul(price).toDecimalPlaces(2) },
+        });
+      }
+
+      if (quote.symbol === "USD") {
+        await this.db.position.updateMany({
+          where: { portfolioMonthId: month.id.toString(), exchangeRateBrl: { not: null } },
+          data: { exchangeRateBrl: price },
+        });
+      }
+    }
+  }
+}
+
+export class PrismaMonthQuotesRepository implements MonthQuotesRepository {
+  constructor(private readonly db: Transaction) {}
+
+  /**
+   * As cotações do mês `month`, a partir das de `source` (spec 021): uma cotação do histórico diário dentro do mês novo
+   * vale como a do mês (e reprecifica a posição); sem ela, repete a do mês anterior, marcada como repetida. As cotações
+   * do mês são de todos (spec 051): só entram as dos símbolos das posições, as digitadas pelo usuário e o dólar.
+   */
+  async carryInto(source: PortfolioMonth, month: Date, today: Date, positionSymbols: readonly string[]) {
+    const transaction = this.db;
+    const [sharedQuotes, manualQuotes] = await Promise.all([
       transaction.marketQuote.findMany({
         where: { referenceDate: source.referenceDate },
         orderBy: { symbol: "asc" },
@@ -119,10 +188,6 @@ export class PrismaPortfolioMonthsRepository implements PortfolioMonthsRepositor
       }),
     ]);
 
-    const positionSymbols = new Set(
-      positions.map((position) => position.asset.quoteSymbol).filter((symbol): symbol is string => Boolean(symbol)),
-    );
-    // As cotações do mês são de todos (spec 051): a virada cuida só das do usuário, das que ele digitou e do dólar.
     const relevant = new Set([...positionSymbols, ...manualQuotes.map((quote) => quote.symbol), "USD"]);
     const sharedSymbols = new Set(sharedQuotes.map((quote) => quote.symbol));
     const sourceQuotes = [
@@ -182,16 +247,6 @@ export class PrismaPortfolioMonthsRepository implements PortfolioMonthsRepositor
       }
     }
 
-    const created = await transaction.portfolioMonth.create({
-      data: {
-        userId: SCOPED_USER,
-        referenceDate: month,
-        status: PortfolioMonthStatus.DRAFT,
-        autoCreatedAt: automatic ? at : null,
-      },
-      select: PORTFOLIO_MONTH_SELECT,
-    });
-
     const shared = [...quotes].filter(([, quote]) => !quote.manual);
     const manual = [...quotes].filter(([, quote]) => quote.manual);
 
@@ -225,112 +280,8 @@ export class PrismaPortfolioMonthsRepository implements PortfolioMonthsRepositor
       });
     }
 
-    const usd = quotes.get("USD");
-
-    if (positions.length > 0) {
-      await transaction.position.createMany({
-        data: positions.map((position) => {
-          const quote = position.asset.quoteSymbol ? quotes.get(position.asset.quoteSymbol) : undefined;
-          // Cotação repetida mantém preço e total copiados; só a cotação vinda do histórico do mês reprecifica.
-          const repriced = quote?.fromHistory ? quote.valueBrl : null;
-
-          return {
-            userId: SCOPED_USER,
-            portfolioMonthId: created.id,
-            accountId: position.accountId,
-            assetId: position.assetId,
-            quantity: position.quantity,
-            // O fechamento do mês anterior vira, uma vez, a base do mês novo; as movimentações dele não são copiadas
-            // (spec 056).
-            openingQuantity: position.quantity,
-            // Com o rendimento automático ligado no ativo, o cálculo do mês novo começa no dia 1 (specs 060 e 079).
-            calculationStartDate: autoIncomeParts(position.asset, position.allocations) ? month : null,
-            unitPriceBrl: repriced ?? position.unitPriceBrl,
-            exchangeRateBrl: position.exchangeRateBrl !== null && usd?.fromHistory ? usd.valueBrl : position.exchangeRateBrl,
-            totalBrl: repriced ? position.quantity.mul(repriced).toDecimalPlaces(2) : position.totalBrl,
-            strategy: position.strategy,
-          };
-        }),
-      });
-
-      const createdPositions = await transaction.position.findMany({
-        where: { portfolioMonthId: created.id },
-        select: { id: true, accountId: true, assetId: true },
-      });
-      const idByIdentity = new Map(createdPositions.map((position) => [`${position.accountId}:${position.assetId}`, position.id]));
-      const allocations = positions.flatMap((position) => {
-        const positionId = idByIdentity.get(`${position.accountId}:${position.assetId}`);
-        return positionId ? position.allocations.map((allocation) => ({ ...allocation, userId: SCOPED_USER, positionId })) : [];
-      });
-
-      if (allocations.length > 0) {
-        await transaction.positionAllocation.createMany({ data: allocations });
-      }
-    }
-
-    const reported = [...positionSymbols].sort((left, right) => left.localeCompare(right));
-
-    return {
-      month: PortfolioMonthMapper.toDomain(created),
-      view: {
-        month: toMonthParam(month),
-        sourceMonth: toMonthParam(source.referenceDate),
-        positions: positions.length,
-        quotesFromHistory: reported.filter((symbol) => quotes.get(symbol)?.fromHistory),
-        carriedQuotes: reported.filter((symbol) => quotes.has(symbol) && !quotes.get(symbol)?.fromHistory),
-      },
-    };
+    return new Map([...quotes].map(([symbol, quote]) => [symbol, { valueBrl: quote.valueBrl, fromHistory: quote.fromHistory }]));
   }
-}
-
-export class PrismaMonthPositionsRepository implements MonthPositionsRepository {
-  constructor(private readonly db: Transaction) {}
-
-  async quotedSymbols(month: PortfolioMonth) {
-    const positions = await this.db.position.findMany({
-      where: { portfolioMonthId: month.id },
-      select: { exchangeRateBrl: true, asset: { select: { quoteSymbol: true } } },
-    });
-    const symbols = new Set(positions.map((position) => position.asset.quoteSymbol).filter((symbol): symbol is string => Boolean(symbol)));
-
-    if (positions.some((position) => position.exchangeRateBrl !== null)) {
-      symbols.add("USD");
-    }
-
-    return [...symbols].sort();
-  }
-
-  async valueIncome(month: PortfolioMonth, asOf: Date) {
-    await valueCdiPositions(this.db, { where: { portfolioMonthId: month.id }, asOf: toDateKey(asOf) });
-  }
-
-  async reprice(month: PortfolioMonth, quotes: readonly ClosingQuote[]) {
-    for (const quote of quotes) {
-      const price = new Prisma.Decimal(quote.valueBrl);
-      const positions = await this.db.position.findMany({
-        where: { portfolioMonthId: month.id, asset: { quoteSymbol: quote.symbol } },
-        select: { id: true, quantity: true },
-      });
-
-      for (const position of positions) {
-        await this.db.position.update({
-          where: { id: position.id },
-          data: { unitPriceBrl: price, totalBrl: position.quantity.mul(price).toDecimalPlaces(2) },
-        });
-      }
-
-      if (quote.symbol === "USD") {
-        await this.db.position.updateMany({
-          where: { portfolioMonthId: month.id, exchangeRateBrl: { not: null } },
-          data: { exchangeRateBrl: price },
-        });
-      }
-    }
-  }
-}
-
-export class PrismaMonthQuotesRepository implements MonthQuotesRepository {
-  constructor(private readonly db: Transaction) {}
 
   async dailyUpTo(symbols: readonly string[], day: Date) {
     if (symbols.length === 0) {
@@ -401,14 +352,16 @@ export class PrismaMonthRolloverUnitOfWork implements UnitOfWork<MonthRolloverRe
   constructor(private readonly prisma: PrismaClient) {}
 
   run<T>(work: (repositories: MonthRolloverRepositories) => Promise<T>) {
-    return this.prisma.$transaction(
-      (transaction) =>
-        work({
-          months: new PrismaPortfolioMonthsRepository(transaction),
-          positions: new PrismaMonthPositionsRepository(transaction),
-          quotes: new PrismaMonthQuotesRepository(transaction),
-        }),
-      { maxWait: 10_000, timeout: 60_000 },
+    return runWithDomainEvents((track) =>
+      this.prisma.$transaction(
+        (transaction) =>
+          work({
+            months: new PrismaPortfolioMonthsRepository(transaction, track),
+            positions: new PrismaMonthPositionsRepository(transaction),
+            quotes: new PrismaMonthQuotesRepository(transaction),
+          }),
+        { maxWait: 10_000, timeout: 60_000 },
+      ),
     );
   }
 }

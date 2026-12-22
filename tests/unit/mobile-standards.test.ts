@@ -77,3 +77,14 @@ test("todo gráfico passa pela ChartFrame", () => {
 
   assert.deepEqual(loose, []);
 });
+
+test("a tabela só para leitores de tela fica dentro de um bloco sr-only", () => {
+  // `sr-only` direto na `<table>` não limita a altura dela: a página estica e a barra lateral sai do lugar.
+  const loose = sources.flatMap(({ file, code }) =>
+    openingTags(code, /<table(?=[\s>])/g)
+      .filter(({ tag }) => /\bsr-only\b/.test(tag))
+      .map(({ line }) => `${file}:${line}`),
+  );
+
+  assert.deepEqual(loose, []);
+});

@@ -24,6 +24,7 @@ const AREAS = [
   { key: "income", label: "Renda", url: "/api/recebimentos/backup", format: "prumo-recebimentos" },
   { key: "health", label: "Saúde", url: "/api/saude/backup", format: "prumo-saude" },
   { key: "diet", label: "Dieta", url: "/api/dieta/backup", format: "prumo-dieta" },
+  { key: "training", label: "Treinos", url: "/api/treinos/backup", format: "prumo-treinos" },
 ] as const;
 
 // As tabelas que a restauração devolve com a mesma quantidade de linhas do arquivo (as outras, como o registro de
@@ -35,6 +36,7 @@ const PRIMARY_TABLES: Record<string, string[]> = {
   health: ["medications", "medicationDoses"],
   // As fotos e os PDFs são arquivos da conta de origem: numa conta nova, voltam só os dados.
   diet: ["dietPlans", "dietMealItems", "dietCheckIns", "dietEvents"],
+  training: ["trainingActivities", "trainingDays"],
 };
 
 async function downloadArea(page: Page, url: string) {
@@ -84,7 +86,7 @@ async function exportFile(page: Page, section: ReturnType<Page["getByRole"]>, ar
   await expect(dialog).toBeVisible();
 
   for (const label of unchecked) {
-    await dialog.getByRole("checkbox", { name: label }).uncheck();
+    await dialog.getByRole("checkbox", { name: label, exact: true }).uncheck();
   }
 
   const [download] = await Promise.all([page.waitForEvent("download"), dialog.getByRole("button", { name: "Exportar", exact: true }).click()]);
@@ -145,8 +147,8 @@ test("o histórico de importações fica no card de backup da Configuração, co
   await expect(imports.first()).toContainText("exportado em");
   const children = imports.first().locator("[data-history-area]");
   await expect(children.first()).toBeVisible();
-  await expect(children.first()).toHaveAttribute("data-history-area", /^(investments|familyExpenses|income|health|diet)$/);
-  await expect(children.first()).toContainText(/Investimentos|Gastos familiares|Renda|Saúde|Dieta/);
+  await expect(children.first()).toHaveAttribute("data-history-area", /^(investments|familyExpenses|income|health|diet|training)$/);
+  await expect(children.first()).toContainText(/Investimentos|Gastos familiares|Renda|Saúde|Dieta|Treinos/);
 });
 
 test("exporta as áreas marcadas num arquivo completo", async ({ page }) => {
@@ -189,11 +191,41 @@ test("o modal de exportar escolhe as áreas, e desmarcar uma a tira do arquivo",
   await section.getByRole("button", { name: "Exportar backup" }).click();
   const dialog = page.getByRole("dialog", { name: "Exportar backup" });
   for (const area of areas) {
-    await dialog.getByRole("checkbox", { name: area.label }).uncheck();
+    await dialog.getByRole("checkbox", { name: area.label, exact: true }).uncheck();
   }
   await expect(dialog.getByRole("button", { name: "Exportar", exact: true })).toBeDisabled();
   await dialog.getByRole("button", { name: "Cancelar" }).click();
   await expect(dialog).toBeHidden();
+});
+
+test("exporta só as partes marcadas de uma área, com o meio-termo na caixa dela", async ({ page }) => {
+  const section = await openGeneral(page);
+  await section.getByRole("button", { name: "Exportar backup" }).click();
+  const dialog = page.getByRole("dialog", { name: "Exportar backup" });
+  const area = dialog.getByRole("checkbox", { name: "Investimentos", exact: true });
+  const parts = dialog.getByRole("group", { name: "Partes de Investimentos" });
+  await expect(area).toBeChecked();
+
+  // Pelo teclado: a barra de espaço desmarca a parte, e a área fica no estado intermediário.
+  await parts.getByRole("checkbox", { name: "Carteira" }).focus();
+  await page.keyboard.press("Space");
+  await expect(area).toBeChecked({ indeterminate: true });
+  for (const other of await dialog.getByRole("checkbox", { checked: true }).all()) expect(await other.isVisible()).toBe(true);
+  for (const { label } of (await accessibleAreas(page)).slice(1)) await dialog.getByRole("checkbox", { name: label, exact: true }).uncheck();
+
+  const [download] = await Promise.all([page.waitForEvent("download"), dialog.getByRole("button", { name: "Exportar", exact: true }).click()]);
+  const { areas } = await readBackup(download);
+  expect(Object.keys(areas)).toEqual(["investments"]);
+  expect((areas.investments as AreaFile & { groups?: string[] }).groups).toEqual(["targets"]);
+  expect(Object.keys(areas.investments.tables).sort()).toEqual(["allocationTargets", "targetPlans"]);
+
+  // O arquivo parcial, na importação, só oferece a parte que traz.
+  await chooseFile(section, "parcial.json", { format: "prumo-backup-completo", version: 1, exportedAt: "x", areas });
+  const importing = page.getByRole("dialog", { name: "Importar este backup?" });
+  await expect(importing.getByRole("checkbox", { name: "Metas" })).toBeChecked();
+  await expect(importing.getByRole("checkbox", { name: "Carteira" })).toHaveCount(0);
+  await expect(importing.getByRole("row", { name: /^Posições/ })).toHaveCount(0);
+  await importing.getByRole("button", { name: "Cancelar" }).click();
 });
 
 test("confere o arquivo completo, mostra cada área e cancela sem gravar", async ({ page }) => {
@@ -208,7 +240,7 @@ test("confere o arquivo completo, mostra cada área e cancela sem gravar", async
   for (const area of areas) {
     const block = dialog.getByRole("region", { name: area.label });
     await expect(block).toBeVisible();
-    await expect(block.getByRole("checkbox", { name: new RegExp(`^${area.label}`) })).toBeChecked();
+    await expect(block.getByRole("checkbox", { name: new RegExp(`^${area.label}`) }).first()).toBeChecked();
   }
 
   const investments = dialog.getByRole("region", { name: "Investimentos" });
@@ -219,9 +251,10 @@ test("confere o arquivo completo, mostra cada área e cancela sem gravar", async
     areas[0].file.tables.portfolioMonths.length.toLocaleString("pt-BR"),
   );
 
+  // A caixa da área vem antes das partes dela, e o nome traz o período do arquivo.
   // Desmarcando todas as áreas, não há o que importar.
   for (const area of areas) {
-    await dialog.getByRole("checkbox", { name: new RegExp(`^${area.label}`) }).uncheck();
+    await dialog.getByRole("checkbox", { name: new RegExp(`^${area.label}`) }).first().uncheck();
   }
   await expect(dialog.getByRole("button", { name: "Importar", exact: true })).toBeDisabled();
 
@@ -305,6 +338,7 @@ test("importar o arquivo completo numa conta nova restaura só as áreas marcada
   grantArea(email, "recebimentos");
   grantArea(email, "saude");
   grantArea(email, "dieta");
+  grantArea(email, "treinos");
 
   const context = await browser.newContext({ baseURL, storageState: SIGNED_OUT });
   const fresh = await context.newPage();
@@ -329,7 +363,7 @@ test("importar o arquivo completo numa conta nova restaura só as áreas marcada
 
     // Fica de fora a última área do arquivo: as outras entram, essa não.
     const skipped = areas[areas.length - 1];
-    await dialog.getByRole("checkbox", { name: new RegExp(`^${skipped.label}`) }).uncheck();
+    await dialog.getByRole("checkbox", { name: new RegExp(`^${skipped.label}`) }).first().uncheck();
     await dialog.getByRole("button", { name: "Importar", exact: true }).click();
 
     await expect(fresh.getByTestId("app-toast").filter({ hasText: "Backup restaurado" })).toBeVisible({ timeout: 60_000 });

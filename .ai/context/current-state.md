@@ -258,8 +258,14 @@ noite: duas áreas novas em Finanças, também só de `voce@exemplo.com`
   extras e responde sempre cliente público, `offline_access` sem efeito na permissão e `securitySchemes` por ferramenta.
   A revisão 2026-07-28 do protocolo não é implementada: o cabeçalho dela recebe `400` e o cliente volta ao `initialize`.
   O painel passa a "Conexões com assistentes";
+- o MCP guarda fotos de check-in e o PDF da dieta ([spec 146](../specs/146-diet-files-through-mcp.md), 2026-12-22, sem publicação): o
+  arquivo não viaja na chamada; vem do anexo do ChatGPT, de um `PUT /api/mcp/arquivos` com código de 15 minutos ou, sem os dois, da tela;
 - o MCP também calcula a Previdência e a Projeção com o mesmo código das telas, só leitura (`resumo_previdencia` e
   `projecao_patrimonio`, [spec 127](../specs/127-mcp-pension-and-projection.md); no ar desde 2026-12-08);
+- o MCP cobre o que só a tela fazia ou calculava: detalhe da posição, títulos do Tesouro, metas padrão, resumo da Renda e das
+  horas extras, tipo dos dias da folha, guardar e apagar o PDF do holerite, importar a folha `.xlsx` e as duas calculadoras ([spec 148](../specs/148-mcp-full-parity.md),
+  2026-12-22, sem publicação). `tests/unit/mcp-screen-parity.test.ts` exige, para cada ação e rota que grava, a
+  ferramenta ou o motivo de ficar só na tela;
 - o Claude lê os dados do app por um MCP ([spec 109](../specs/109-mcp-read-only.md)) e, com a permissão `escrita`
   dada na tela `/autorizar`, também lança e altera dados em Investimentos, Gastos familiares e Recebimentos com horas
   extras ([spec 111](../specs/111-mcp-write.md), 27 ferramentas, no ar desde 2026-11-11, PR #5; revisão do Codex feita e
@@ -294,7 +300,8 @@ noite: duas áreas novas em Finanças, também só de `voce@exemplo.com`
   CLT × PJ. Telas sem ajustes não ganham o botão. O histórico de backups
   importados saiu de Investimentos para a Geral e mostra, por importação, as áreas restauradas (tabela `backup_import_logs`,
   migração `20261117120000_backup_import_log`, **na produção só pelo build do deploy**; fora dos backups e do MCP). Importar
-  é o botão verde; Exportar abre um modal com as áreas. Gastos familiares e Recebimentos não têm seção própria: sem o backup,
+  é o botão verde; Exportar abre um modal com as áreas. Nos dois se escolhem as partes de Investimentos, Renda e Dieta e se as fotos e os PDFs vão junto
+  ([spec 145](../specs/145-backup-groups-and-files-choice.md), 2026-12-21, sem publicação). Gastos familiares e Recebimentos não têm seção própria: sem o backup,
   não sobrou configuração deles (Regras de horas extras e pessoas ficam nas telas);
 - **Custo e rendimento em dólar** ([spec 113](../specs/113-usd-cost-and-dollar-return.md), no ar desde 2026-11-16, PR #6;
   histórico dos ETFs corrigido no mesmo dia): nas posições cotadas em dólar (ETFs e ações dos EUA; não o caixa em dólar), cada compra, venda e saldo
@@ -459,6 +466,13 @@ B3 sem chave, e o Alpha Vantage, de 25 consultas por dia, fica por último.
   tracejado; o início de "Tudo" e da Projeção é o de `target_plans.period_start` (Ajustes da Visão geral) ou a primeira
   competência (`PERIOD_START` saiu do código). A Projeção continua só com meses consecutivos. Grupo de metas que detalha uma
   classe sem meta pode ficar vazio. Com migração (`target_plan_period_start`); `2023-10-01` gravado no plano do usuário na publicação.
+
+## Treinos (2026-12-21, na `dev` local, sem publicação)
+
+[Spec 144](../specs/144-health-training-garmin.md): área Treinos em Saúde (`/treinos` e `/treinos/lista`), alimentada pelo
+`pnpm garmin:sync` a partir do MCP da Garmin no Mac, com backup próprio e a leitura `resumo_treinos` no MCP do Prumo. O agendamento
+(`pnpm garmin:schedule`) está instalado no Mac do usuário desde 2026-12-21, contra o banco local. Dias com repouso implausível ficam fora
+das médias, com aviso na tela. Produção pede migração e publicação aprovadas.
 
 ## Renda (no ar desde 2026-12-08)
 
