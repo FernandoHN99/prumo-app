@@ -103,7 +103,8 @@ etapas rotineiras. Decisões técnicas seguras e reversíveis dentro do plano s�
 suas. Mudança material de escopo ou decisão de produto volta ao arquiteto e à
 aprovação antes da implementação dependente.
 
-Fora da autorização, sempre: commit, push, merge, publicação, alteração em
+Fora da autorização, sempre: commit, merge, push (o da `dev` acompanha o commit
+autorizado), publicação, alteração em
 produção, ação destrutiva e serviço pago. Decisão de produto que dependa do
 usuário: pergunte antes da implementação dependente.
 
@@ -198,7 +199,8 @@ que o usuário veja e teste, ele valida no worktree da tarefa, antes do merge na
    validação grava, suba com `DATABASE_URL="$(pnpm --silent db:test-schema url teste)"`
    e aplique a migração só no schema `teste`; o `public` só a recebe depois do
    merge.
-5. Aprovado: pare o servidor que você subiu, faça commit e merge na `dev` local
+5. Aprovado: pare o servidor que você subiu, faça commit e merge na `dev` local,
+   envie a `dev` (`git push origin dev`, sem perguntar)
    e remova o worktree e a branch ([Branches](../../../docs/git-workflow.md#branches)).
    Com problema: corrija no worktree; o servidor recarrega sozinho.
 

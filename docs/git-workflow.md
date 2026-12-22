@@ -16,7 +16,12 @@ deixe as alterações disponíveis para revisão, sem executar o commit.
 
 **Autorização permanente (2026-12-12):** trabalho pedido pelo usuário, pronto e conferido pode receber commit e merge na
 `dev` local sem nova pergunta, para ele testar em `localhost:3000`. Depois do merge, a branch e o worktree da
-tarefa são apagados. Só o que é da tarefa: alterações de outra sessão ficam como estão. Push, `main`, publicação e produção continuam pedindo aprovação a cada vez.
+tarefa são apagados. Só o que é da tarefa: alterações de outra sessão ficam como estão.
+
+**Push da `dev` (2026-12-22):** quando o commit na `dev` local está autorizado, envie-o também para a `origin/dev`, sem nova pergunta:
+`git push origin dev`, depois do merge e com o hook de privacidade aprovado. Nunca com `--force`; se o remoto tiver commits que faltam
+aqui, pare e avise o usuário. O repositório é público e a Vercel não publica a `dev`. `main`, publicação e produção continuam pedindo
+aprovação a cada vez.
 
 ## Mensagens
 

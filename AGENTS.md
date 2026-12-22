@@ -57,10 +57,11 @@ mexer); o índice e o estado de cada spec, em `.ai/specs/README.md`. Em resumo
   (`pnpm db:test-schema`) e `E2E_BASE_URL`; anexos locais, `DOCUMENT_STORAGE_DIR`.
   O usuário autorizou os agentes a rodarem `pnpm install`, `pnpm db:migrate` e
   `pnpm db:generate` no ambiente local (e reiniciar o `pnpm dev`); produção e
-  push seguem pedindo aprovação.
+  `main` seguem pedindo aprovação.
 - Teste manual ou de interface usa sempre a conta local do usuário, a de `E2E_USER_EMAIL` (senha em `E2E_USER_PASSWORD`, no
   `.env.test`), a mesma que ele usa; não crie outra nem dados do zero ([regra](docs/ai-workflow.md#usuário-de-testes)). Trabalho conferido vai para a `dev` local (commit
-  e merge, sem push), onde o usuário testa. Ao terminar, apague a branch e o
+  e merge), onde o usuário testa. Com o commit na `dev` autorizado, o push para a
+  `origin/dev` vai junto, sem perguntar ([regra](docs/git-workflow.md#aprovação-do-usuário)). Ao terminar, apague a branch e o
   worktree da tarefa: fica só a `dev`.
 - **Cada chat trabalha no próprio worktree, nunca na pasta principal.** Vários chats editando direto a pasta da `dev` ao mesmo
   tempo misturavam alterações, e cada um encontrava arquivos que não eram seus. Toda tarefa que edita arquivos começa com

@@ -15,7 +15,7 @@ ela consulta sob demanda.
 
 Os plugins não são alterados; as divergências são resolvidas aqui e na
 skill. A autonomia vale para decisões técnicas seguras e reversíveis dentro do
-escopo pedido. Ela **não** autoriza commit, push, merge, publicação, alteração
+escopo pedido. Ela **não** autoriza commit, merge, publicação, alteração
 em produção, ação destrutiva nem contratação ou ativação de serviço pago.
 Também não se usa `reset`, `stash`, `clean` ou troca de branch para
 "organizar" a árvore: ela costuma ter trabalho de outra tarefa não commitado.
@@ -409,8 +409,8 @@ Pedido do usuário (2026-12-12 e 13): **um usuário só, o mesmo para ele e para
   `.env.test`.
 - Dado suspeito no material de origem (quantidade fora do padrão, PDF que se contradiz) se pergunta ao usuário, com o que muda em cada opção; não se
   corrige em silêncio.
-- Trabalho pronto e conferido vai para a `dev` local (commit e merge, sem push), para o usuário testar em `localhost:3000`, e a
-  branch e o worktree da tarefa são apagados: fica só a `dev`. Push, publicação e produção seguem pedindo aprovação.
+- Trabalho pronto e conferido vai para a `dev` local (commit e merge) e, em seguida, para a `origin/dev`, para o usuário testar em `localhost:3000`, e a
+  branch e o worktree da tarefa são apagados: fica só a `dev`. `main`, publicação e produção seguem pedindo aprovação.
 
 ### Imagens e PDFs no ambiente local
 
