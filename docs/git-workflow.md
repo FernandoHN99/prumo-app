@@ -138,6 +138,9 @@ sabe se a tarefa pede snapshot, variável nova ou republicação do job de cota�
    gh pr create --base main --head publicar-<tarefa>
    ```
 
+   Mantenha o prefixo `publicar-`: o `vercel.json` não gera Preview dessas branches, porque ele usaria o banco da
+   produção.
+
 3. **Ordem.** As tarefas são publicadas na ordem em que entraram na `dev`: publicar a segunda antes da
    primeira leva as duas. Se o `git log` acima mostrar commit de outra tarefa, pare e apresente ao
    usuário. Publique logo depois do merge na `dev`, sem acumular; tarefa que ainda não pode ir ao ar fica no
