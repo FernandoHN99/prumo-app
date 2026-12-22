@@ -98,6 +98,56 @@ test("importa e exporta as fotos e os PDFs num arquivo só, e os leva a outra co
   await context.close();
 });
 
+test("sem fotos e PDFs: exportar não os baixa, importar não os envia, e dá para trocar só uma parte da Dieta", async ({ page }) => {
+  test.setTimeout(120_000);
+  await newAccount(page);
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(new URL(request.url()).pathname));
+  const fileRequests = () => requests.filter((path) => path === "/api/backup/arquivos" || /^\/api\/dieta\/(fotos|dietas|planos)\//.test(path));
+  const current = async () => (await (await page.request.get("/api/dieta/backup")).json()) as typeof diet;
+
+  // Importar sem os arquivos: o diálogo diz antes o que não volta.
+  await choose(page, await zipOf(png));
+  const dialog = page.getByRole("dialog", { name: "Importar este backup?" });
+  const area = dialog.getByTestId("backup-area-diet");
+  await dialog.getByRole("checkbox", { name: /^Incluir fotos e PDFs/ }).uncheck();
+  await expect(area).toContainText("1 foto não está guardada nesta conta");
+  await expect(area).toContainText("1 dieta volta sem o PDF");
+
+  // Só os check-ins: o aviso da dieta some, e as outras partes ficam de fora.
+  await area.getByRole("checkbox", { name: "Dietas e alimentos" }).uncheck();
+  await area.getByRole("checkbox", { name: "Fases e eventos" }).uncheck();
+  await expect(area.getByRole("checkbox", { name: /^Dieta/ }).first()).toBeChecked({ indeterminate: true });
+  await expect(area).not.toContainText("sem o PDF");
+  await dialog.getByRole("button", { name: "Importar", exact: true }).click();
+  await expect(page.getByTestId("app-toast").filter({ hasText: "Dieta (Check-ins e fotos)" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("backup-history")).toContainText("Dieta (Check-ins e fotos)");
+  expect(fileRequests()).toEqual([]);
+  let now = await current();
+  expect([now.tables.dietCheckIns.length, now.tables.dietPhotos.length, now.tables.dietPlans.length]).toEqual([1, 0, 0]);
+
+  // Agora com tudo, para a conta ter arquivos; e a exportação sem eles sai em .json.
+  const section = await restore(page, await zipOf(png));
+  await expect(page.getByTestId("app-toast").filter({ hasText: "1 fotos" })).toBeVisible({ timeout: 30_000 });
+  await page.reload();
+  requests.length = 0;
+  await section.getByRole("button", { name: "Exportar backup" }).click();
+  const exporting = page.getByRole("dialog", { name: "Exportar backup" });
+  await expect(exporting).toContainText("2 arquivos");
+  await exporting.getByRole("checkbox", { name: /^Incluir fotos e PDFs/ }).uncheck();
+  const [download] = await Promise.all([page.waitForEvent("download"), exporting.getByRole("button", { name: "Exportar", exact: true }).click()]);
+  expect(download.suggestedFilename()).toMatch(/\.json$/);
+  expect(fileRequests()).toEqual([]);
+
+  // Restaurar esse .json na mesma conta reaproveita os arquivos já guardados.
+  await choose(page, readFileSync(await download.path()));
+  await expect(dialog.getByRole("checkbox", { name: /^Incluir fotos e PDFs/ })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Importar", exact: true }).click();
+  await expect(page.getByTestId("app-toast").filter({ hasText: "1 fotos" })).toBeVisible({ timeout: 30_000 });
+  now = await current();
+  expect([now.tables.dietPhotos.length, now.tables.dietPlans[0].fileName]).toEqual([1, "dieta.pdf"]);
+});
+
 test("zip cortado é recusado, e foto trocada por outra coisa não muda os dados", async ({ page }) => {
   await newAccount(page);
   const good = await zipOf(png);

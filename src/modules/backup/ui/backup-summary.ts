@@ -6,7 +6,8 @@ import { backupAreaOf, type BackupAreaKey } from "@/modules/backup/domain/full-b
 // resumo no formato dela; aqui ele vira as mesmas linhas "Hoje × No backup" dos
 // diálogos de antes, para o diálogo mostrar todas as áreas do mesmo jeito.
 
-export type SummaryRow = { label: string; current: string | null; file: string };
+/** `table`: a tabela da linha, que diz de que parte da área ela é; nula nas linhas calculadas. */
+export type SummaryRow = { table: string | null; label: string; current: string | null; file: string };
 
 export type AreaSummary = {
   exportedAt: string;
@@ -15,8 +16,11 @@ export type AreaSummary = {
   rows: SummaryRow[];
   warnings: string[];
   /** Só valem quando o backup não traz os arquivos. */
-  fileWarnings: string[];
+  fileWarnings: FileWarning[];
 };
+
+/** O que não volta sem os arquivos, e a parte da área a que se refere (spec 145). */
+export type FileWarning = { group: string; message: string };
 
 type RawPreview = {
   exportedAt: string;
@@ -31,7 +35,7 @@ type RawPreview = {
   lastDay?: string | null;
   pendingCents?: number;
   warnings?: string[];
-  fileWarnings?: string[];
+  fileWarnings?: FileWarning[];
 };
 
 const count = (value: number | undefined) => (value ?? 0).toLocaleString("pt-BR");
@@ -45,13 +49,14 @@ export function summarizePreview(key: BackupAreaKey, preview: unknown): AreaSumm
   const last = raw.lastMonth ?? raw.lastCompetence ?? null;
 
   const rows: SummaryRow[] = backupAreaOf(key).tables.map(({ key: table, label }) => ({
+    table,
     label,
     current: count(raw.current[table]),
     file: count(raw.file[table]),
   }));
 
   if (typeof raw.pendingCents === "number") {
-    rows.push({ label: "Saldo pendente", current: null, file: formatCents(raw.pendingCents, { signed: true }) });
+    rows.push({ table: null, label: "Saldo pendente", current: null, file: formatCents(raw.pendingCents, { signed: true }) });
   }
 
   const range =

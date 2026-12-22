@@ -8,6 +8,7 @@ import { decimalToCents, MAX_AMOUNT_CENTS } from "@/lib/money";
 import { getFileStorage } from "@/modules/documents/application/file-storage";
 import { firstStored, inBatches, isStorageKey } from "@/modules/documents/domain/storage";
 import { SCOPED_USER } from "@/lib/user-db";
+import { chooseGroups, partialGroups, shrunkTable, tablesOfGroups, undeclaredTable } from "@/modules/backup/domain/backup-groups";
 import { BACKUP_FORMAT } from "@/modules/backup/domain/backup-format";
 import { currentFormatName } from "@/modules/backup/domain/format-name";
 import { FAMILY_BACKUP_FORMAT } from "@/modules/family-expenses/domain/family-backup-format";
@@ -15,6 +16,8 @@ import { getIncomeContext, getIncomeDb, IncomeEditError } from "@/modules/income
 import {
   INCOME_BACKUP_ACCEPTED_VERSIONS,
   INCOME_BACKUP_FORMAT,
+  INCOME_BACKUP_GROUPS,
+  INCOME_BACKUP_PARTIAL_VERSION,
   INCOME_BACKUP_TABLE_SINCE,
   INCOME_BACKUP_TABLES,
   INCOME_BACKUP_VERSION,
@@ -284,14 +287,16 @@ function serialize(row: IncomeBackupRow, key: IncomeBackupTableKey) {
   );
 }
 
-/** Os recebimentos do usuário da sessão, numa leitura consistente. */
-export async function exportIncomeBackup(now = new Date()): Promise<IncomeBackupFile> {
+/** Os recebimentos do usuário da sessão, numa leitura consistente; com `groups`, só os destes grupos (spec 145). */
+export async function exportIncomeBackup(now = new Date(), groups?: readonly string[]): Promise<IncomeBackupFile> {
   const prisma = await getIncomeDb();
+  const partial = groups ? partialGroups(INCOME_BACKUP_GROUPS, groups) : [];
+  const wanted = tablesOfGroups(INCOME_BACKUP_GROUPS, partial.length > 0 ? partial : INCOME_BACKUP_GROUPS.map(({ key }) => key));
   const tables = await (prisma as PrismaClient).$transaction(
     async (transaction) => {
       const result = {} as Record<IncomeBackupTableKey, IncomeBackupRow[]>;
 
-      for (const { key } of INCOME_BACKUP_TABLES) {
+      for (const { key } of INCOME_BACKUP_TABLES.filter((table) => wanted.has(table.key))) {
         result[key] = (await delegate(transaction, key).findMany({ orderBy: { id: "asc" } })).map((row) => serialize(row, key));
       }
 
@@ -300,7 +305,9 @@ export async function exportIncomeBackup(now = new Date()): Promise<IncomeBackup
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000, timeout: 60_000 },
   );
 
-  return { format: INCOME_BACKUP_FORMAT, version: INCOME_BACKUP_VERSION, exportedAt: now.toISOString(), tables };
+  return partial.length > 0
+    ? { format: INCOME_BACKUP_FORMAT, version: INCOME_BACKUP_PARTIAL_VERSION, exportedAt: now.toISOString(), groups: partial, tables }
+    : { format: INCOME_BACKUP_FORMAT, version: INCOME_BACKUP_VERSION, exportedAt: now.toISOString(), tables };
 }
 
 type ParsedBackup = {
@@ -308,10 +315,15 @@ type ParsedBackup = {
   rows: Record<IncomeBackupTableKey, IncomeBackupRow[]>;
   /** Meses (AAAA-MM) de um arquivo antigo cujo líquido, com mais de um holerite, ficou em um só (spec 107). */
   splitMonths: string[];
+  /** Os grupos a trocar; as tabelas dos outros ficam vazias em `rows`. */
+  chosen: readonly string[];
 };
 
-/** Confere o arquivo inteiro e devolve as linhas prontas para gravar. */
-export function parseIncomeBackup(input: unknown): ParsedBackup {
+/**
+ * Confere o arquivo inteiro e devolve as linhas prontas para gravar. `requested`: os grupos a restaurar, entre os do
+ * arquivo; sem ele, todos os que o arquivo traz (spec 145).
+ */
+export function parseIncomeBackup(input: unknown, requested?: unknown): ParsedBackup {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new IncomeBackupValidationError("O arquivo não é um backup de Renda.");
   }
@@ -330,15 +342,22 @@ export function parseIncomeBackup(input: unknown): ParsedBackup {
     );
   }
 
-  if (typeof candidate.version !== "number" || !INCOME_BACKUP_ACCEPTED_VERSIONS.includes(candidate.version)) {
+  const partial = candidate.version === INCOME_BACKUP_PARTIAL_VERSION;
+
+  if (typeof candidate.version !== "number" || !(partial || INCOME_BACKUP_ACCEPTED_VERSIONS.includes(candidate.version))) {
     throw new IncomeBackupValidationError(
-      typeof candidate.version === "number" && candidate.version > INCOME_BACKUP_VERSION
+      typeof candidate.version === "number" && candidate.version > INCOME_BACKUP_PARTIAL_VERSION
         ? "O backup é de uma versão mais nova do aplicativo."
         : "O backup não informa uma versão conhecida do formato.",
     );
   }
 
   const fileVersion = candidate.version;
+  const choice = chooseGroups(INCOME_BACKUP_GROUPS, { declared: candidate.groups, partial, requested });
+
+  if (!choice.ok) {
+    throw new IncomeBackupValidationError(choice.message);
+  }
 
   if (typeof candidate.exportedAt !== "string" || Number.isNaN(Date.parse(candidate.exportedAt))) {
     throw new IncomeBackupValidationError("O backup não informa quando foi exportado.");
@@ -357,8 +376,16 @@ export function parseIncomeBackup(input: unknown): ParsedBackup {
     throw new IncomeBackupValidationError(`O backup tem dados que esta área não conhece (${unknownTable}).`);
   }
 
-  // Antes da conversão, que preenche o que falta: só pode faltar a tabela que a versão do arquivo ainda não tinha.
-  const missing = INCOME_BACKUP_TABLES.find(({ key }) => fileVersion >= INCOME_BACKUP_TABLE_SINCE[key] && ((tables as Record<string, unknown>)[key] ?? null) === null);
+  const undeclared = partial ? undeclaredTable(INCOME_BACKUP_GROUPS, choice.inFile, tables) : undefined;
+
+  if (undeclared) {
+    throw new IncomeBackupValidationError(`O backup traz a tabela ${undeclared}, que não é das partes que ele declara.`);
+  }
+
+  // Antes da conversão, que preenche o que falta: só pode faltar a tabela que a versão do arquivo ainda não tinha ou a de
+  // um grupo que o arquivo parcial não declara.
+  const inFile = tablesOfGroups(INCOME_BACKUP_GROUPS, choice.inFile);
+  const missing = INCOME_BACKUP_TABLES.find(({ key }) => inFile.has(key) && fileVersion >= INCOME_BACKUP_TABLE_SINCE[key] && ((tables as Record<string, unknown>)[key] ?? null) === null);
 
   if (missing) {
     throw new IncomeBackupValidationError(`O backup não traz a tabela ${missing.key}.`);
@@ -400,10 +427,13 @@ export function parseIncomeBackup(input: unknown): ParsedBackup {
   }
 
   checkConsistency(rows);
+  const chosen = tablesOfGroups(INCOME_BACKUP_GROUPS, choice.chosen);
+  const restored = Object.fromEntries(INCOME_BACKUP_TABLES.map(({ key }) => [key, chosen.has(key) ? rows[key] : []])) as typeof rows;
   return {
     file: { format: INCOME_BACKUP_FORMAT, version: fileVersion, exportedAt: candidate.exportedAt, tables: rows },
-    rows: prepareRows(rows),
+    rows: prepareRows(restored),
     splitMonths,
+    chosen: choice.chosen,
   };
 }
 
@@ -753,7 +783,8 @@ export async function storeIncomeBackupFile(kind: string, id: string, bytes: Uin
 export async function previewIncomeBackup(input: unknown): Promise<IncomeBackupPreview> {
   const { prisma, userId } = await getIncomeContext();
   const { file, splitMonths } = parseIncomeBackup(input);
-  const months = file.tables.incomeMonths.map((row) => dateOnly(row.month).slice(0, 7)).sort();
+  const dated = file.tables.incomeMonths.length > 0 ? file.tables.incomeMonths : file.tables.overtimeMonths;
+  const months = dated.map((row) => dateOnly(row.month).slice(0, 7)).sort();
   const original = input as { tables: { overtimePayments?: Record<string, unknown>[] } };
   const legacyValues = original.tables.overtimePayments?.some((row) => PAYMENT_VALUE_KEYS.some((key) => key in row));
 
@@ -764,7 +795,7 @@ export async function previewIncomeBackup(input: unknown): Promise<IncomeBackupP
     lastMonth: months.at(-1) ?? null,
     file: countsOf(file.tables),
     current: await currentCounts(prisma as unknown as Transaction),
-    fileWarnings: missingDocumentsWarning([...(await locateDocuments(userId, documentsOf(file.tables.incomeDocuments))).values()].filter((place) => place.bytes === null).length),
+    fileWarnings: missingDocumentsWarning([...(await locateDocuments(userId, documentsOf(file.tables.incomeDocuments))).values()].filter((place) => place.bytes === null).length).map((message) => ({ group: "income", message })),
     warnings: [
       ...(legacyValues ? ["Os valores e o DSR dos pagamentos de horas extras serão recalculados pelos holerites. Guarde o arquivo original para consultar os valores registrados nele."] : []),
       ...(file.version < 7
@@ -822,11 +853,14 @@ async function replaceTakenIds(transaction: Transaction, rows: Record<IncomeBack
 /**
  * Substitui os recebimentos do usuário pelos do arquivo, numa transação.
  * Repetir a mesma restauração dá o mesmo resultado. Investimentos, Gastos
- * familiares, concessões e papéis não são tocados.
+ * familiares, concessões e papéis não são tocados. Com `groups`, troca só as
+ * tabelas destes grupos e deixa as outras como estão (spec 145).
  */
-export async function restoreIncomeBackup(input: unknown, options: { importId?: string } = {}): Promise<IncomeBackupCounts> {
+export async function restoreIncomeBackup(input: unknown, options: { importId?: string; groups?: unknown } = {}): Promise<IncomeBackupCounts> {
   const { prisma, userId } = await getIncomeContext();
-  const { file, rows } = parseIncomeBackup(input);
+  const { file, rows, chosen } = parseIncomeBackup(input, options.groups);
+  const replaced = tablesOfGroups(INCOME_BACKUP_GROUPS, chosen);
+  const tables = INCOME_BACKUP_TABLES.filter(({ key }) => replaced.has(key));
   const places = await locateDocuments(userId, documentsOf(rows.incomeDocuments));
   rows.incomeDocuments = rows.incomeDocuments.map((row) => {
     const { storage, storageKey } = places.get(row.id as string)!;
@@ -838,13 +872,15 @@ export async function restoreIncomeBackup(input: unknown, options: { importId?: 
     async (transaction) => {
       await transaction.$executeRaw`SELECT pg_advisory_xact_lock(${INCOME_RESTORE_LOCK_KEY})`;
 
-      for (const { key } of [...INCOME_BACKUP_TABLES].reverse()) {
+      const before = await currentCounts(transaction);
+
+      for (const { key } of [...tables].reverse()) {
         await delegate(transaction, key).deleteMany();
       }
 
       const prepared = await replaceTakenIds(transaction, rows);
 
-      for (const { key } of INCOME_BACKUP_TABLES) {
+      for (const { key } of tables) {
         const data = prepared[key].map((row) => ({ ...row, userId: SCOPED_USER }));
         for (let start = 0; start < data.length; start += 1_000) {
           await delegate(transaction, key).createMany({ data: data.slice(start, start + 1_000) });
@@ -853,7 +889,13 @@ export async function restoreIncomeBackup(input: unknown, options: { importId?: 
 
       const counts = await currentCounts(transaction);
       const expected = countsOf(rows);
-      const mismatch = INCOME_BACKUP_TABLES.find(({ key }) => counts[key] !== expected[key]);
+      const mismatch = tables.find(({ key }) => counts[key] !== expected[key]);
+
+      const lost = shrunkTable(before, counts, replaced);
+
+      if (lost) {
+        throw new Error(`A restauração de parte da área apagou linhas de ${lost}, que não era para mudar.`);
+      }
 
       if (mismatch) {
         throw new Error(
@@ -863,7 +905,7 @@ export async function restoreIncomeBackup(input: unknown, options: { importId?: 
 
       // Histórico de importações (spec 112): uma linha por área, ligadas pelo `importId` da importação.
       await transaction.backupImportLog.create({
-        data: { userId: SCOPED_USER, groupId: importId, area: "income", exportedAt: new Date(file.exportedAt), formatVersion: file.version },
+        data: { userId: SCOPED_USER, groupId: importId, area: "income", groups: partialGroups(INCOME_BACKUP_GROUPS, chosen), exportedAt: new Date(file.exportedAt), formatVersion: file.version },
       });
 
       return counts;

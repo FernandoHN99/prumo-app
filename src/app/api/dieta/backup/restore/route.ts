@@ -15,7 +15,7 @@ export async function POST(request: Request) {
     return rejection;
   }
 
-  let body: { mode?: unknown; backup?: unknown; importId?: unknown };
+  let body: { mode?: unknown; backup?: unknown; importId?: unknown; groups?: unknown };
 
   try {
     body = (await request.json()) as typeof body;
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
       return respond({ state: "checked", preview: await previewDietBackup(body.backup) });
     }
 
-    return respond({ state: "restored", counts: await restoreDietBackup(body.backup, { importId: parseImportId(body.importId) }) });
+    return respond({ state: "restored", counts: await restoreDietBackup(body.backup, { importId: parseImportId(body.importId), groups: body.groups }) });
   } catch (error) {
     if (error instanceof DietBackupValidationError) {
       return invalid(error.message);

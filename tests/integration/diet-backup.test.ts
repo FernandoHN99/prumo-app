@@ -179,7 +179,7 @@ test("o arquivo é conferido inteiro antes de gravar", { skip: !isolated }, asyn
   };
 
   await bad((file) => Object.assign(file, { format: "prumo-saude" }), /outra área/);
-  await bad((file) => Object.assign(file, { version: 3 }), /mais nova/);
+  await bad((file) => Object.assign(file, { version: 4 }), /mais nova/);
   await bad((file) => Object.assign(file.tables.dietFoods[1], { name: ` ${String(file.tables.dietFoods[0].name).toUpperCase()}` }), /dois alimentos com o mesmo nome/);
   await bad((file) => Object.assign(file.tables.dietFoods[1], { sourceCode: file.tables.dietFoods[0].sourceCode }), /mesmo registro da fonte/);
   await bad((file) => Object.assign(file.tables.dietItemFoods[0], { foodId: randomUUID() }), /dietFoods que não existe/);

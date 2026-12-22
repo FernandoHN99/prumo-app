@@ -174,3 +174,12 @@ test("os backups exportados com o nome antigo do app (meu-portfolio-*) continuam
   assert.equal(currentFormatName("prumo-recebimentos"), "prumo-recebimentos");
   assert.equal(currentFormatName("outro-app"), "outro-app");
 });
+
+test("uma data de exportação ilegível vale como ausente, em vez de quebrar a tela", () => {
+  const areas = { investments: { format: "prumo-backup", version: 5, exportedAt: "x", tables: {} } };
+  for (const file of [{ format: "prumo-backup-completo", version: 1, exportedAt: "x", areas }, areas.investments]) {
+    const source = readBackupFile(file);
+    assert.ok(source.ok);
+    assert.equal(source.exportedAt, null);
+  }
+});

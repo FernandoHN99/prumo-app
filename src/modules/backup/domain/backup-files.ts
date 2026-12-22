@@ -9,6 +9,12 @@ export const BACKUP_JSON_NAME = "backup.json";
 export type BackupFileKind = "photo" | "plan" | "document";
 export type BackupFileArea = Extract<BackupAreaKey, "diet" | "income">;
 
+/** Quantos arquivos os dados de uma tabela citam, para a tela dizer antes de exportar (spec 145). */
+export type BackupFileTotal = { area: BackupFileArea; table: string; count: number; bytes: number };
+
+/** A tabela de onde sai cada tipo de arquivo: diz de que parte da área ele é. */
+export const TABLE_OF_FILE: Record<BackupFileKind, string> = { photo: "dietPhotos", plan: "dietPlans", document: "incomeDocuments" };
+
 export type BackupFileRef = {
   area: BackupFileArea;
   kind: BackupFileKind;

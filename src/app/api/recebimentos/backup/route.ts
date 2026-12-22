@@ -1,6 +1,7 @@
 import { rejectWithoutModule } from "@/modules/access/application/module-access";
 import { exportIncomeBackup } from "@/modules/income/application/income-backup";
-import { incomeBackupFileName } from "@/modules/income/domain/income-backup-format";
+import { requestedGroups } from "@/modules/backup/domain/backup-groups";
+import { INCOME_BACKUP_GROUPS, incomeBackupFileName } from "@/modules/income/domain/income-backup-format";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,14 @@ export async function GET(request: Request) {
     return rejection;
   }
 
-  const backup = await exportIncomeBackup().catch((error: unknown) => {
+  // `?grupos=` traz só algumas partes da área (spec 145).
+  const groups = requestedGroups(INCOME_BACKUP_GROUPS, request.url);
+
+  if (groups === null) {
+    return Response.json({ message: "O pedido traz uma parte que esta área não tem." }, { status: 400 });
+  }
+
+  const backup = await exportIncomeBackup(new Date(), groups).catch((error: unknown) => {
     console.error("Falha ao exportar Recebimentos:", error);
     return null;
   });

@@ -1,6 +1,6 @@
 # 145. Backup: arquivo incompleto recusado, grupos dentro da área e escolha das fotos e dos PDFs
 
-Estado: fase 1 implementada em 2026-12-21, sem publicação. **Fases 2 e 3: proposta, aguardando a aprovação do usuário.**
+Estado: fases 1, 2 e 3 implementadas em 2026-12-21, sem publicação (fases 2 e 3 aprovadas pelo usuário no mesmo dia).
 
 Origem: pedido do usuário (2026-12-21) para conferir se exportar e importar funcionam e se a escolha na Configuração pode ser mais ou menos detalhada. A
 conferência achou a ida e a volta corretas, uma falha com arquivo incompleto (fase 1) e a escolha só por área inteira (fases 2 e 3).
@@ -18,7 +18,7 @@ conferência achou a ida e a volta corretas, uma falha com arquivo incompleto (f
 
 Tabela presente e vazia continua valendo: é o que a exportação grava quando não há dados. O formato e as versões não mudam.
 
-## Fases 2 e 3: proposta
+## Fases 2 e 3
 
 ### Grupos (fase 2)
 
@@ -88,5 +88,18 @@ Começa depois que os Treinos ([spec 144](144-health-training-garmin.md)) estive
 - Os backups antigos guardados no Mac (Investimentos v1, v2, v3 e v5, Gastos v1, Renda v1, v3, v4, v5 e v6) continuam aceitos, menos um: um estado de desenvolvimento
   de 2026-10-08 que se diz v4 de Renda e saiu antes de `overtimePayments` existir. As horas extras dele estão vazias; para usá-lo, basta acrescentar
   `"overtimePayments": []`.
-- **Pendente:** a revisão independente do Codex, tentada em 2026-12-21, não rodou por falta de cota.
+- Revisão: o Codex estava sem cota em 2026-12-21 e o usuário autorizou o próprio agente a revisar nesta spec. Não houve revisão independente.
 - Não testado: a importação em produção.
+
+## Implementação e verificação (fases 2 e 3)
+
+- Formato, chaves das partes e versões dos arquivos parciais: [Partes de uma área](../../docs/backup-format.md#partes-de-uma-área-o-arquivo-parcial). Migração
+  `20261222000500_backup_import_groups` (`backup_import_logs.groups`).
+- Investimentos sozinho também abre o modal de exportar, porque a área agora tem partes; antes baixava direto.
+- `tests/unit/backup-groups.test.ts`: cada tabela em uma parte só e nenhuma ligação para fora, lidas do `schema.prisma`; arquivos parciais e pedidos inválidos; as caixas.
+- `tests/integration/backup-groups.test.ts`, no schema `teste`: trocar cada parte, do arquivo completo e do parcial, deixa as outras tabelas idênticas linha a linha;
+  recusas sem gravar; histórico; outra conta. As demais integrações de backup continuam aprovadas.
+- `backup.spec.ts` e `backup-files.spec.ts`, em desktop, Android e Safari do iPhone: parte pelo teclado com o estado intermediário, arquivo parcial, e nenhum pedido de foto ou PDF com a
+  opção desmarcada. `backup.spec.ts` passou a conhecer os Treinos.
+- Achado no caminho: um arquivo completo com `exportedAt` ilegível passava na conferência e derrubava a Configuração. A data ilegível agora vale como ausente.
+- Não testado: leitor de tela de verdade (só o estado exposto pelo navegador) e a importação em produção.

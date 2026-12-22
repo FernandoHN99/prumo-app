@@ -3,10 +3,13 @@ import { randomUUID } from "node:crypto";
 import { PortfolioMonthStatus, Prisma } from "@/generated/prisma/client";
 import { DEFAULT_TARGETS_LOCK_KEY, MONTH_ROLLOVER_LOCK_KEY, QUOTE_REFRESH_LOCK_KEY } from "@/lib/advisory-locks";
 import { SCOPED_USER } from "@/lib/user-db";
+import { chooseGroups, partialGroups, shrunkTable, tablesOfGroups, undeclaredTable } from "@/modules/backup/domain/backup-groups";
 import { currentFormatName } from "@/modules/backup/domain/format-name";
 import { getPortfolioDb } from "@/modules/portfolio/application/portfolio-db";
 import {
   BACKUP_FORMAT,
+  BACKUP_GROUPS,
+  BACKUP_PARTIAL_VERSION,
   BACKUP_TABLES,
   BACKUP_VERSION,
   type BackupCounts,
@@ -296,20 +299,22 @@ function scopeOf(key: BackupTableKey, symbols: string[]) {
   return BACKUP_TABLES.find((table) => table.key === key)!.shared ? { symbol: { in: symbols } } : undefined;
 }
 
-/** Os dados do usuário da sessão, numa leitura consistente. */
-export async function exportBackup(now = new Date()): Promise<BackupFile | null> {
+/** Os dados do usuário da sessão, numa leitura consistente; com `groups`, só os destes grupos (spec 145). */
+export async function exportBackup(now = new Date(), groups?: readonly string[]): Promise<BackupFile | null> {
   const prisma = await getPortfolioDb();
 
   if (!prisma) {
     return null;
   }
 
+  const partial = groups ? partialGroups(BACKUP_GROUPS, groups) : [];
+  const wanted = tablesOfGroups(BACKUP_GROUPS, partial.length > 0 ? partial : BACKUP_GROUPS.map(({ key }) => key));
   const tables = await prisma.$transaction(
     async (transaction) => {
       const symbols = await quoteSymbolsOf(transaction);
       const result = {} as Record<BackupTableKey, BackupRow[]>;
 
-      for (const { key } of BACKUP_TABLES) {
+      for (const { key } of BACKUP_TABLES.filter((table) => wanted.has(table.key))) {
         const fields = new Set(fieldsOf(key));
         const rows = await delegate(transaction, key).findMany({
           where: scopeOf(key, symbols),
@@ -329,18 +334,24 @@ export async function exportBackup(now = new Date()): Promise<BackupFile | null>
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000, timeout: 60_000 },
   );
 
-  return { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: now.toISOString(), tables };
+  return partial.length > 0
+    ? { format: BACKUP_FORMAT, version: BACKUP_PARTIAL_VERSION, exportedAt: now.toISOString(), groups: partial, tables }
+    : { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: now.toISOString(), tables };
 }
 
 /**
  * Confere o arquivo e devolve as linhas prontas para gravar. Converte versões
  * anteriores; recusa outro formato, versão mais nova, tabelas ou campos que
  * este app não conhece e o arquivo sem uma das tabelas da carteira (spec 145).
+ * O arquivo parcial traz só as tabelas dos grupos que declara; `requested` são
+ * os grupos a restaurar, entre os do arquivo. As tabelas de fora ficam vazias
+ * em `rows`, e `chosen` diz quais grupos trocar.
  */
-export function parseBackup(input: unknown): {
+export function parseBackup(input: unknown, requested?: unknown): {
   file: BackupFile;
   rows: Record<BackupTableKey, BackupRow[]>;
   sourceVersion: number;
+  chosen: readonly string[];
 } {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new BackupValidationError("O arquivo não é um backup deste aplicativo.");
@@ -358,8 +369,14 @@ export function parseBackup(input: unknown): {
     throw new BackupValidationError("O backup não informa a versão do formato.");
   }
 
-  if (sourceVersion > BACKUP_VERSION) {
+  if (sourceVersion > BACKUP_PARTIAL_VERSION) {
     throw new BackupValidationError("O backup é de uma versão mais nova do aplicativo.");
+  }
+
+  const choice = chooseGroups(BACKUP_GROUPS, { declared: candidate.groups, partial: sourceVersion === BACKUP_PARTIAL_VERSION, requested });
+
+  if (!choice.ok) {
+    throw new BackupValidationError(choice.message);
   }
 
   if (typeof candidate.exportedAt !== "string" || Number.isNaN(Date.parse(candidate.exportedAt))) {
@@ -385,15 +402,23 @@ export function parseBackup(input: unknown): {
     throw new BackupValidationError(`O backup tem dados que esta versão do aplicativo não conhece (${unknownTable}).`);
   }
 
+  const undeclared = sourceVersion === BACKUP_PARTIAL_VERSION ? undeclaredTable(BACKUP_GROUPS, choice.inFile, tables) : undefined;
+
+  if (undeclared) {
+    throw new BackupValidationError(`O backup traz a tabela ${undeclared}, que não é das partes que ele declara.`);
+  }
+
+  const inFile = tablesOfGroups(BACKUP_GROUPS, choice.inFile);
+  const chosen = tablesOfGroups(BACKUP_GROUPS, choice.chosen);
   const rows = {} as Record<BackupTableKey, BackupRow[]>;
   const file = {} as Record<BackupTableKey, BackupRow[]>;
 
   for (const { key, shared } of BACKUP_TABLES) {
     const sent = (tables as Record<string, unknown>)[key] ?? null;
 
-    // Restaurar substitui a carteira inteira: sem a tabela no arquivo, os dados dela seriam apagados. As cotações de
+    // Restaurar substitui os grupos inteiros: sem a tabela no arquivo, os dados dela seriam apagados. As cotações de
     // todos podem faltar, porque a restauração só as completa. O que a versão antiga não tinha já veio de `UPGRADES`.
-    if (sent === null && !shared) {
+    if (sent === null && !shared && inFile.has(key)) {
       throw new BackupValidationError(`O backup não traz a tabela ${key}.`);
     }
 
@@ -432,12 +457,18 @@ export function parseBackup(input: unknown): {
 
       return record;
     });
+
+    // Conferida como o resto do arquivo, mas de um grupo que não será trocado.
+    if (!chosen.has(key)) {
+      rows[key] = [];
+    }
   }
 
   return {
     file: { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: candidate.exportedAt, tables: file },
     rows,
     sourceVersion,
+    chosen: choice.chosen,
   };
 }
 
@@ -533,17 +564,21 @@ async function replaceTakenIds(transaction: Transaction, rows: Record<BackupTabl
 /**
  * Substitui os dados do usuário pelos do backup, numa transação, completa as
  * cotações compartilhadas e registra a importação, que a configuração mostra
- * ao lado das versões das metas.
+ * ao lado das versões das metas. Com `groups`, troca só as tabelas destes grupos
+ * e deixa as outras como estão (spec 145).
  */
 /** `importId` liga as áreas de uma mesma importação no histórico (spec 112); sem ele, a restauração é uma importação só. */
-export async function restoreBackup(input: unknown, options: { importId?: string } = {}): Promise<BackupCounts | null> {
+export async function restoreBackup(input: unknown, options: { importId?: string; groups?: unknown } = {}): Promise<BackupCounts | null> {
   const prisma = await getPortfolioDb();
 
   if (!prisma) {
     return null;
   }
 
-  const { file, rows, sourceVersion } = parseBackup(input);
+  const { file, rows, sourceVersion, chosen } = parseBackup(input, options.groups);
+  const replaced = tablesOfGroups(BACKUP_GROUPS, chosen);
+  const tables = BACKUP_TABLES.filter(({ key }) => replaced.has(key));
+  const replacesPortfolio = replaced.has("portfolioMonths");
   const importId = options.importId ?? randomUUID();
 
   const counts = await prisma.$transaction(
@@ -560,8 +595,10 @@ export async function restoreBackup(input: unknown, options: { importId?: string
       const ownMonths = await transaction.portfolioMonth.findMany({ select: { id: true } });
       await lockMonths(transaction, ownMonths.map((month) => month.id));
 
+      const before = await currentCounts(transaction);
+
       // Só os dados do usuário saem; as cotações compartilhadas ficam.
-      for (const { key, shared } of [...BACKUP_TABLES].reverse()) {
+      for (const { key, shared } of [...tables].reverse()) {
         if (!shared) {
           await delegate(transaction, key).deleteMany();
         }
@@ -569,7 +606,7 @@ export async function restoreBackup(input: unknown, options: { importId?: string
 
       const prepared = await replaceTakenIds(transaction, rows);
 
-      for (const { key, shared } of BACKUP_TABLES) {
+      for (const { key, shared } of tables) {
         // As compartilhadas entram sem o id do arquivo, e as que já existem no
         // mesmo mês ou dia ficam como estão: servem a outros usuários.
         const data = shared
@@ -587,7 +624,9 @@ export async function restoreBackup(input: unknown, options: { importId?: string
       // Arquivo anterior à spec 141, sem `closedAt` (a mesma regra da migração): conta como fechado todo mês fechado e
       // todo rascunho com um mês depois dele, que foi reaberto à mão. O último mês em rascunho fica sem a data: se já
       // passou, o job o fecha pelo último dia.
-      const latest = await transaction.portfolioMonth.findFirst({ orderBy: { referenceDate: "desc" }, select: { referenceDate: true } });
+      const latest = replacesPortfolio
+        ? await transaction.portfolioMonth.findFirst({ orderBy: { referenceDate: "desc" }, select: { referenceDate: true } })
+        : null;
 
       if (latest) {
         await transaction.portfolioMonth.updateMany({
@@ -601,7 +640,13 @@ export async function restoreBackup(input: unknown, options: { importId?: string
 
       const counts = await currentCounts(transaction);
       const expected = countsOf(rows);
-      const mismatch = BACKUP_TABLES.find(({ key, shared }) => !shared && counts[key] !== expected[key]);
+      const mismatch = tables.find(({ key, shared }) => !shared && counts[key] !== expected[key]);
+
+      const lost = shrunkTable(before, counts, replaced);
+
+      if (lost) {
+        throw new Error(`A restauração de parte da área apagou linhas de ${lost}, que não era para mudar.`);
+      }
 
       if (mismatch) {
         throw new Error(
@@ -609,16 +654,19 @@ export async function restoreBackup(input: unknown, options: { importId?: string
         );
       }
 
-      await transaction.dataImport.create({
-        data: { userId: SCOPED_USER, exportedAt: new Date(file.exportedAt), formatVersion: sourceVersion },
-      });
+      // O registro das importações é uma tabela da Carteira: trocar só as metas não mexe nele.
+      if (replacesPortfolio) {
+        await transaction.dataImport.create({
+          data: { userId: SCOPED_USER, exportedAt: new Date(file.exportedAt), formatVersion: sourceVersion },
+        });
+      }
 
       // Histórico de importações (spec 112): uma linha por área, ligadas pelo `importId` da importação.
       await transaction.backupImportLog.create({
-        data: { userId: SCOPED_USER, groupId: importId, area: "investments", exportedAt: new Date(file.exportedAt), formatVersion: sourceVersion },
+        data: { userId: SCOPED_USER, groupId: importId, area: "investments", groups: partialGroups(BACKUP_GROUPS, chosen), exportedAt: new Date(file.exportedAt), formatVersion: sourceVersion },
       });
 
-      return { ...counts, dataImports: counts.dataImports + 1 };
+      return { ...counts, dataImports: counts.dataImports + (replacesPortfolio ? 1 : 0) };
     },
     { maxWait: 15_000, timeout: 120_000 },
   );

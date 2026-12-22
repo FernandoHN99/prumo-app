@@ -22,7 +22,7 @@ export async function POST(request: Request) {
     return unauthorized;
   }
 
-  let body: { mode?: unknown; backup?: unknown; importId?: unknown };
+  let body: { mode?: unknown; backup?: unknown; importId?: unknown; groups?: unknown };
 
   try {
     body = (await request.json()) as typeof body;
@@ -40,7 +40,7 @@ export async function POST(request: Request) {
       return preview ? respond({ state: "checked", preview }) : unavailable();
     }
 
-    const counts = await restoreBackup(body.backup, { importId: parseImportId(body.importId) });
+    const counts = await restoreBackup(body.backup, { importId: parseImportId(body.importId), groups: body.groups });
     return counts ? respond({ state: "restored", counts }) : unavailable();
   } catch (error) {
     if (error instanceof BackupValidationError) {

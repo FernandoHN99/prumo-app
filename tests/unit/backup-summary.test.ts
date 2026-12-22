@@ -20,7 +20,7 @@ test("Investimentos mostra as tabelas com rótulo e o intervalo de competências
   assert.equal(summary.exportedAt, "2026-11-16T10:00:00.000Z");
   assert.equal(summary.range, "de Jan/24 a Set/26");
   const positions = summary.rows.find((row) => row.label === "Posições");
-  assert.deepEqual(positions, { label: "Posições", current: "12", file: "1.234" });
+  assert.deepEqual(positions, { table: "positions", label: "Posições", current: "12", file: "1.234" });
   // As tabelas auxiliares (contas, importações) não têm rótulo e ficam fora do resumo.
   assert.ok(summary.rows.every((row) => row.label !== "accounts"));
   assert.equal(summary.warnings.length, 0);
@@ -38,7 +38,7 @@ test("Gastos familiares acrescenta o saldo pendente do arquivo", () => {
   });
 
   assert.equal(summary.range, "de Jan/26 a Nov/26");
-  assert.deepEqual(summary.rows.find((row) => row.label === "Lançamentos"), { label: "Lançamentos", current: "0", file: "494" });
+  assert.deepEqual(summary.rows.find((row) => row.label === "Lançamentos"), { table: "familyEntries", label: "Lançamentos", current: "0", file: "494" });
   const pending = summary.rows.at(-1)!;
   assert.equal(pending.label, "Saldo pendente");
   assert.equal(pending.current, null);
@@ -59,7 +59,7 @@ test("Recebimentos leva os avisos da conferência e aceita arquivo sem meses", (
   assert.equal(summary.range, null);
   assert.deepEqual(summary.warnings, ["As horas extras desta versão não existem."]);
   // Tabela que o arquivo não traz vale zero.
-  assert.deepEqual(summary.rows.find((row) => row.label === "Holerites"), { label: "Holerites", current: "24", file: "0" });
+  assert.deepEqual(summary.rows.find((row) => row.label === "Holerites"), { table: "incomePayslips", label: "Holerites", current: "24", file: "0" });
 });
 
 test("a descrição do que foi restaurado cita as contagens de cada área", () => {
@@ -83,8 +83,8 @@ test("Saúde mostra remédios e doses, o intervalo em dias e o que a restauraç�
 
   assert.equal(summary.range, "de 31/10/2026 a 30/11/2026");
   assert.deepEqual(summary.rows, [
-    { label: "Remédios", current: "1", file: "2" },
-    { label: "Doses", current: "12", file: "1.500" },
+    { table: "medications", label: "Remédios", current: "1", file: "2" },
+    { table: "medicationDoses", label: "Doses", current: "12", file: "1.500" },
   ]);
   assert.equal(describeRestored("health", { medications: 2, medicationDoses: 1500 }), "1.500 doses de 2 remédios");
   assert.equal(summarizePreview("health", { exportedAt: "2026-12-07T10:00:00.000Z", file: {}, current: {} }).range, null);

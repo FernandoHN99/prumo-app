@@ -294,7 +294,8 @@ noite: duas áreas novas em Finanças, também só de `voce@exemplo.com`
   CLT × PJ. Telas sem ajustes não ganham o botão. O histórico de backups
   importados saiu de Investimentos para a Geral e mostra, por importação, as áreas restauradas (tabela `backup_import_logs`,
   migração `20261117120000_backup_import_log`, **na produção só pelo build do deploy**; fora dos backups e do MCP). Importar
-  é o botão verde; Exportar abre um modal com as áreas. Gastos familiares e Recebimentos não têm seção própria: sem o backup,
+  é o botão verde; Exportar abre um modal com as áreas. Nos dois se escolhem as partes de Investimentos, Renda e Dieta e se as fotos e os PDFs vão junto
+  ([spec 145](../specs/145-backup-groups-and-files-choice.md), 2026-12-21, sem publicação). Gastos familiares e Recebimentos não têm seção própria: sem o backup,
   não sobrou configuração deles (Regras de horas extras e pessoas ficam nas telas);
 - **Custo e rendimento em dólar** ([spec 113](../specs/113-usd-cost-and-dollar-return.md), no ar desde 2026-11-16, PR #6;
   histórico dos ETFs corrigido no mesmo dia): nas posições cotadas em dólar (ETFs e ações dos EUA; não o caixa em dólar), cada compra, venda e saldo

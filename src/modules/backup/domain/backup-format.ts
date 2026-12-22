@@ -1,3 +1,5 @@
+import type { BackupGroup } from "@/modules/backup/domain/backup-groups";
+
 // Formato do arquivo de backup (spec 042): a carteira de um usuário num JSON
 // versionado (spec 052). Sem dependências de banco, para servir também à
 // interface. Como evoluir o formato: docs/backup-format.md.
@@ -12,6 +14,8 @@ export const BACKUP_FORMAT = "prumo-backup";
  * símbolos dele; sem as execuções da atualização, que são de todos.
  */
 export const BACKUP_VERSION = 5;
+/** O arquivo com só alguns grupos da área (spec 145): as tabelas da versão 5, mais `groups`. A próxima mudança de formato pula este número. */
+export const BACKUP_PARTIAL_VERSION = 6;
 
 /**
  * Tabelas do backup, na ordem em que a restauração as grava: cada uma depois
@@ -37,12 +41,24 @@ export const BACKUP_TABLES = [
 
 export type BackupTableKey = (typeof BACKUP_TABLES)[number]["key"];
 
+/** As partes que se exportam e se restauram sozinhas (spec 145). */
+export const BACKUP_GROUPS = [
+  {
+    key: "portfolio",
+    label: "Carteira",
+    tables: ["dataImports", "institutions", "accounts", "assets", "portfolioMonths", "positions", "positionAllocations", "positionTransactions", "manualQuotes", "marketQuotes", "dailyQuotes"],
+  },
+  { key: "targets", label: "Metas", tables: ["targetPlans", "allocationTargets"] },
+] as const satisfies readonly BackupGroup<BackupTableKey>[];
+
 export type BackupRow = Record<string, unknown>;
 
 export type BackupFile = {
   format: typeof BACKUP_FORMAT;
-  version: typeof BACKUP_VERSION;
+  version: number;
   exportedAt: string;
+  /** Só no arquivo parcial (`BACKUP_PARTIAL_VERSION`), que traz apenas as tabelas destes grupos. */
+  groups?: string[];
   tables: Record<BackupTableKey, BackupRow[]>;
 };
 

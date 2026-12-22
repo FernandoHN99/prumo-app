@@ -1,3 +1,5 @@
+import type { BackupGroup } from "@/modules/backup/domain/backup-groups";
+
 // Backup de Recebimentos (spec 092): um arquivo próprio, separado do backup da
 // carteira e do de Gastos familiares. Restaurar um nunca apaga os outros. O
 // arquivo leva só os dados do usuário, sem o usuário, e nunca concessões,
@@ -5,6 +7,8 @@
 
 export const INCOME_BACKUP_FORMAT = "prumo-recebimentos";
 export const INCOME_BACKUP_VERSION = 8;
+/** O arquivo com só alguns grupos da área (spec 145): as tabelas da versão 8, mais `groups`. A próxima mudança de formato pula este número. */
+export const INCOME_BACKUP_PARTIAL_VERSION = 9;
 
 /**
  * Versões que a restauração aceita. A 1 (spec 092) não tem `incomeHourRecords`
@@ -41,6 +45,16 @@ export const INCOME_BACKUP_TABLES = [
 
 export type IncomeBackupTableKey = (typeof INCOME_BACKUP_TABLES)[number]["key"];
 
+/** As partes que se exportam e se restauram sozinhas (spec 145). */
+export const INCOME_BACKUP_GROUPS = [
+  {
+    key: "income",
+    label: "Recebimentos",
+    tables: ["incomeMonths", "incomePayslips", "incomeEntries", "incomeDocuments", "incomeHourRecords", "incomeStatements", "incomeStatementLines"],
+  },
+  { key: "overtime", label: "Horas extras", tables: ["overtimeRules", "overtimeMonths", "overtimeDays", "overtimePayments"] },
+] as const satisfies readonly BackupGroup<IncomeBackupTableKey>[];
+
 /**
  * A versão em que cada tabela entrou no arquivo. Num arquivo mais antigo ela vale como vazia; da versão dela em diante é
  * obrigatória, porque restaurar sem ela apagaria os dados (spec 145).
@@ -66,6 +80,8 @@ export type IncomeBackupFile = {
   /** A versão do arquivo; a exportação sempre grava a atual. */
   version: number;
   exportedAt: string;
+  /** Só no arquivo parcial (`INCOME_BACKUP_PARTIAL_VERSION`), que traz apenas as tabelas destes grupos. */
+  groups?: string[];
   tables: Record<IncomeBackupTableKey, IncomeBackupRow[]>;
 };
 
@@ -81,7 +97,7 @@ export type IncomeBackupPreview = {
   current: IncomeBackupCounts;
   warnings?: string[];
   /** PDFs que não estão guardados nesta conta: só voltam se o backup os trouxer (.zip, spec 138). */
-  fileWarnings?: string[];
+  fileWarnings?: { group: string; message: string }[];
 };
 
 export type IncomeRestoreResponse =

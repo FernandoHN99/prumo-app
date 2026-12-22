@@ -17,7 +17,20 @@ import { randomId } from "@/lib/random-id";
 import { showAppToast } from "@/components/product/app-toaster";
 import { LocalDateTime } from "@/components/product/local-time";
 import { importAreaLabel, type ImportGroup } from "@/modules/backup/domain/import-history";
-import { BACKUP_JSON_NAME, filesOfArea, findBackupJson, indexById } from "@/modules/backup/domain/backup-files";
+import { BACKUP_JSON_NAME, filesOfArea, findBackupJson, indexById, TABLE_OF_FILE, type BackupFileTotal } from "@/modules/backup/domain/backup-files";
+import {
+  areaState,
+  chosenGroups,
+  describeArea,
+  groupsInFile,
+  includesTable,
+  isGroupSelected,
+  selectAll,
+  toggleArea,
+  toggleGroup,
+  type Offer,
+  type Selection,
+} from "@/modules/backup/domain/backup-selection";
 import { createZip, isZip, readZip, ZipError, type ZipEntry } from "@/modules/backup/domain/zip";
 import { checkArea, downloadFiles, exportArea, restoreArea, uploadFiles, type Progress } from "@/modules/backup/ui/backup-client";
 import {
@@ -39,7 +52,8 @@ import { formatRefreshDateTime } from "@/modules/quotes/presentation/refresh-tim
 // as áreas do arquivo antes de gravar qualquer uma e só substitui o que o usuário
 // deixar marcado, depois da confirmação. Com fotos ou PDFs, o arquivo é um .zip com o
 // JSON e eles (spec 138), montado e lido no navegador; a importação guarda antes os
-// arquivos que faltam na conta e só então troca os dados.
+// arquivos que faltam na conta e só então troca os dados. Nos dois sentidos se escolhem as partes
+// da área que se divide e se as fotos e os PDFs vão junto (spec 145); tudo começa marcado.
 
 type Ready = { area: BackupAreaKey; status: "ready"; file: unknown; summary: AreaSummary };
 type Blocked = { area: BackupAreaKey; status: "blocked"; message: string };
@@ -49,12 +63,20 @@ type Pending = { entries: Entry[]; exportedAt: string | null; /** Fotos e PDFs d
 
 const NO_FILES: ReadonlyMap<string, ZipEntry> = new Map();
 
-/** O que o backup traz de fotos e PDFs de uma área, em uma frase; sem todos eles, o aviso de quantos faltam. */
-function filesNote(entry: Ready, files: ReadonlyMap<string, ZipEntry>): string[] {
-  const refs = filesOfArea(entry.area, entry.file);
+/** Os arquivos que as partes marcadas de uma área citam. */
+const refsOf = (area: BackupAreaKey, file: unknown, groups?: readonly string[]) => filesOfArea(area, file).filter(({ kind }) => includesTable(area, groups, TABLE_OF_FILE[kind]));
+
+const filesText = (count: number) => (count === 1 ? "1 arquivo" : `${count.toLocaleString("pt-BR")} arquivos`);
+/** "3,4 MB"; abaixo de 0,1 MB, em KB. */
+const fileSize = (bytes: number) =>
+  bytes < 104_858 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1_048_576).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
+
+/** O que o backup traz de fotos e PDFs das partes marcadas, em uma frase; sem todos eles, o aviso de quantos faltam. */
+function filesNote(entry: Ready, files: ReadonlyMap<string, ZipEntry>, groups?: readonly string[]): string[] {
+  const refs = refsOf(entry.area, entry.file, groups);
   const included = refs.filter((ref) => files.has(ref.id.toLowerCase())).length;
   if (refs.length === 0) return [];
-  if (included === 0) return entry.summary.fileWarnings;
+  if (included === 0) return entry.summary.fileWarnings.filter(({ group }) => !groups || groups.includes(group)).map(({ message }) => message);
   const text = `${included === 1 ? "1 foto ou PDF vai" : `${included} fotos e PDFs vão`} junto com os dados.`;
   return included === refs.length ? [text] : [text, `${refs.length - included} não ${refs.length - included === 1 ? "está" : "estão"} neste backup.`];
 }
@@ -66,8 +88,7 @@ const popupClass =
 const AREA_ORDER = BACKUP_AREAS.map((area) => area.key);
 const subscribeNothing = () => () => {};
 
-function joinLabels(keys: readonly BackupAreaKey[]) {
-  const labels = keys.map((key) => backupAreaOf(key).label);
+function joinLabels(labels: readonly string[]) {
   return labels.length > 1 ? `${labels.slice(0, -1).join(", ")} e ${labels.at(-1)}` : (labels[0] ?? "");
 }
 
@@ -83,15 +104,37 @@ function downloadBlob(blob: Blob, name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+const checkboxClass = "size-4 shrink-0 cursor-pointer accent-primary disabled:cursor-not-allowed";
+
+/** A caixa de uma área: com só algumas partes marcadas, fica no estado intermediário. */
+function AreaCheckbox({ state, disabled, onChange }: { state: "all" | "some" | "none"; disabled: boolean; onChange: () => void }) {
+  return (
+    <input
+      type="checkbox"
+      className={checkboxClass}
+      ref={(element) => {
+        if (element) element.indeterminate = state === "some";
+      }}
+      checked={state === "all"}
+      disabled={disabled}
+      onChange={onChange}
+    />
+  );
+}
+
 /**
  * `areas`: as áreas que o usuário pode usar (Investimentos e as com concessão).
  * `history`: as importações anteriores, da mais recente à mais antiga, cada uma com as áreas que restaurou.
+ * `fileTotals`: quantas fotos e PDFs a conta tem, para dizer antes de exportar o que vai junto.
  */
-export function BackupSection({ areas, history }: { areas: BackupAreaKey[]; history: ImportGroup[] }) {
+export function BackupSection({ areas, history, fileTotals }: { areas: BackupAreaKey[]; history: ImportGroup[]; fileTotals: BackupFileTotal[] }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const hydrated = useSyncExternalStore(subscribeNothing, () => true, () => false);
-  const [selected, setSelected] = useState<ReadonlySet<BackupAreaKey>>(() => new Set(areas));
+  const available = AREA_ORDER.filter((key) => areas.includes(key));
+  const offers = available.map((area): Offer => ({ area, groups: backupAreaOf(area).groups }));
+  const [selected, setSelected] = useState<Selection>(() => selectAll(offers));
+  const [exportFiles, setExportFiles] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -101,26 +144,31 @@ export function BackupSection({ areas, history }: { areas: BackupAreaKey[]; hist
   const [progress, setProgress] = useState<string | null>(null);
   // As conferências continuam montadas enquanto o diálogo anima a saída.
   const [pending, setPending] = useState<Pending | null>(null);
-  const [include, setInclude] = useState<ReadonlySet<BackupAreaKey>>(new Set());
+  const [include, setInclude] = useState<Selection>(new Set());
+  const [importFiles, setImportFiles] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
 
-  const available = AREA_ORDER.filter((key) => areas.includes(key));
   const busy = exporting || checking || restoring;
+  // Uma área só e sem partes: não há o que escolher.
+  const hasChoice = available.length > 1 || offers.some(({ groups }) => groups.length > 0);
+  const exported = offers.filter((offer) => areaState(selected, offer) !== "none").map(({ area }) => area);
+  const exportedFiles = fileTotals.filter(({ area, table }) => exported.includes(area) && includesTable(area, chosenGroups(selected, area), table));
+  const exportedCount = exportedFiles.reduce((total, { count }) => total + count, 0);
+  const exportedBytes = exportedFiles.reduce((total, { bytes }) => total + bytes, 0);
 
-  function toggle(current: ReadonlySet<BackupAreaKey>, key: BackupAreaKey) {
-    const next = new Set(current);
-
-    if (!next.delete(key)) {
-      next.add(key);
-    }
-
-    return next;
-  }
+  const offerOf = (entry: Ready): Offer => ({ area: entry.area, groups: groupsInFile(entry.area, entry.file) });
+  /** As partes marcadas de uma área do arquivo; indefinido quando é a área inteira. */
+  const importedGroups = (entry: Ready) => chosenGroups(include, entry.area);
+  const imported = (pending?.entries ?? []).filter((entry): entry is Ready => entry.status === "ready" && areaState(include, offerOf(entry)) !== "none");
+  const importedFileCount = imported.reduce(
+    (total, entry) => total + refsOf(entry.area, entry.file, importedGroups(entry)).filter((ref) => pending!.files.has(ref.id.toLowerCase())).length,
+    0,
+  );
 
   const showProgress: Progress = (done, total) => setProgress(total > 0 ? `${done} de ${total} fotos e PDFs` : null);
 
   async function exportBackup() {
-    const keys = available.filter((key) => selected.has(key));
+    const keys = exported;
 
     if (keys.length === 0) {
       return;
@@ -137,7 +185,8 @@ export function BackupSection({ areas, history }: { areas: BackupAreaKey[]; hist
 
   /** Monta o arquivo e o baixa; devolve o que deu errado ou ficou de fora, ou nulo. */
   async function buildAndDownload(keys: BackupAreaKey[]): Promise<string | null> {
-    const results = await Promise.all(keys.map((key) => exportArea(backupAreaOf(key))));
+    const results = await Promise.all(keys.map((key) => exportArea(backupAreaOf(key), chosenGroups(selected, key))));
+    const names = joinLabels(keys.map((key) => describeArea(key, chosenGroups(selected, key))));
     const files: BackupAreas = {};
 
     for (const [index, result] of results.entries()) {
@@ -151,18 +200,18 @@ export function BackupSection({ areas, history }: { areas: BackupAreaKey[]; hist
     const file = buildFullBackup(files);
     const exportedAt = new Date(file.exportedAt);
     const json = new Blob([JSON.stringify(file)], { type: "application/json" });
-    const refs = keys.flatMap((key) => filesOfArea(key, files[key]));
+    const refs = exportFiles ? keys.flatMap((key) => filesOfArea(key, files[key])) : [];
 
     if (refs.length === 0) {
       downloadBlob(json, fullBackupFileName(exportedAt));
-      showAppToast({ tone: "success", title: "Backup exportado", description: `${joinLabels(keys)}.` });
+      showAppToast({ tone: "success", title: "Backup exportado", description: `${names}.` });
       return null;
     }
 
     const downloaded = await downloadFiles(refs, showProgress);
     const zip = await createZip([{ name: BACKUP_JSON_NAME, data: json }, ...downloaded.files.map(({ ref, data }) => ({ name: ref.path, data }))], exportedAt);
     downloadBlob(zip, fullBackupFileName(exportedAt, "zip"));
-    showAppToast({ tone: "success", title: "Backup exportado", description: `${joinLabels(keys)}, com ${downloaded.files.length} fotos e PDFs.` });
+    showAppToast({ tone: "success", title: "Backup exportado", description: `${names}, com ${downloaded.files.length} fotos e PDFs.` });
 
     return downloaded.missing.length > 0
       ? `O backup foi salvo, mas ${downloaded.missing.length === 1 ? "1 arquivo não foi encontrado e ficou" : `${downloaded.missing.length} arquivos não foram encontrados e ficaram`} de fora: ${downloaded.missing
@@ -238,7 +287,8 @@ export function BackupSection({ areas, history }: { areas: BackupAreaKey[]; hist
     }
 
     setPending({ entries, exportedAt: source.exportedAt, files });
-    setInclude(new Set(ready.map((entry) => entry.area)));
+    setInclude(selectAll(ready.map(offerOf)));
+    setImportFiles(true);
     setDialogOpen(true);
   }
 
@@ -246,8 +296,6 @@ export function BackupSection({ areas, history }: { areas: BackupAreaKey[]; hist
     if (!pending) {
       return;
     }
-
-    const chosen = pending.entries.filter((entry): entry is Ready => entry.status === "ready" && include.has(entry.area));
 
     setRestoring(true);
     // O mesmo id em todas as áreas liga as restaurações numa importação só no histórico.
@@ -257,10 +305,12 @@ export function BackupSection({ areas, history }: { areas: BackupAreaKey[]; hist
 
     // Uma área por vez, cada uma numa transação da rota dela: se uma falhar, as
     // anteriores já estão restauradas e a tela diz quais.
-    for (const entry of chosen) {
+    for (const entry of imported) {
+      const groups = importedGroups(entry);
+      const refs = importFiles ? refsOf(entry.area, entry.file, groups) : [];
       // As fotos e os PDFs primeiro: se algum falhar, os dados da área ainda são os de antes.
-      const result = await uploadFiles(filesOfArea(entry.area, entry.file), pending.files, showProgress).then(
-        () => restoreArea(backupAreaOf(entry.area), entry.file, importId),
+      const result = await uploadFiles(refs, pending.files, showProgress).then(
+        () => restoreArea(backupAreaOf(entry.area), entry.file, { importId, groups }),
         (reason: unknown) => ({ ok: false as const, message: reason instanceof Error ? reason.message : "Não foi possível guardar as fotos e os PDFs." }),
       );
       setProgress(null);
@@ -270,7 +320,7 @@ export function BackupSection({ areas, history }: { areas: BackupAreaKey[]; hist
         break;
       }
 
-      done.push({ area: entry.area, text: `${backupAreaOf(entry.area).label}: ${describeRestored(entry.area, result.counts)}` });
+      done.push({ area: entry.area, text: groups ? describeArea(entry.area, groups) : `${backupAreaOf(entry.area).label}: ${describeRestored(entry.area, result.counts)}` });
     }
 
     setRestoring(false);
@@ -284,7 +334,7 @@ export function BackupSection({ areas, history }: { areas: BackupAreaKey[]; hist
     if (failure) {
       setError(
         `${backupAreaOf(failure.area).label} não foi restaurado: ${failure.message}${
-          done.length > 0 ? ` Já restaurado: ${joinLabels(done.map((item) => item.area))}.` : ""
+          done.length > 0 ? ` Já restaurado: ${joinLabels(done.map((item) => backupAreaOf(item.area).label))}.` : ""
         }`,
       );
     }
@@ -306,12 +356,12 @@ export function BackupSection({ areas, history }: { areas: BackupAreaKey[]; hist
       </div>
 
       <div className="mt-5 flex flex-wrap gap-2">
-        {/* Com mais de uma área, escolher quais entram no arquivo é um modal; com uma só não há o que escolher. */}
+        {/* Escolher o que entra no arquivo é um modal; com uma área só, sem partes, não há o que escolher. */}
         <button
           type="button"
           className={secondaryButtonClass}
           disabled={busy}
-          onClick={available.length > 1 ? () => setExportOpen(true) : exportBackup}
+          onClick={hasChoice ? () => setExportOpen(true) : exportBackup}
         >
           {exporting ? (
             <CircleNotchIcon aria-hidden="true" className="mr-2 animate-spin" size={14} weight="bold" />
@@ -368,7 +418,7 @@ export function BackupSection({ areas, history }: { areas: BackupAreaKey[]; hist
                 <ul className="mt-2 ml-1.5 space-y-1 border-l border-border/70 pl-4" aria-label="Áreas restauradas">
                   {entry.areas.map((area) => (
                     <li key={area.area} data-history-area={area.area} className="flex items-center gap-2 text-muted-foreground">
-                      <span className="text-foreground/85">{importAreaLabel(area.area)}</span>
+                      <span className="text-foreground/85">{importAreaLabel(area.area, area.groups)}</span>
                       <span className="font-mono text-[length:var(--fs-10)]">v{area.formatVersion}</span>
                     </li>
                   ))}
@@ -393,26 +443,46 @@ export function BackupSection({ areas, history }: { areas: BackupAreaKey[]; hist
                 <XIcon aria-hidden="true" size={14} weight="bold" />
               </Dialog.Close>
             </header>
-            <fieldset className="flex min-w-0 flex-col gap-2 border-0 px-5 py-4 sm:px-6">
-              <legend className="mb-2 text-[length:var(--fs-10)] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-                Áreas do backup
-              </legend>
-              {available.map((key) => (
-                <label
-                  key={key}
-                  className="flex h-10 cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-background/50 px-3 text-sm text-foreground"
-                >
-                  <input
-                    type="checkbox"
-                    className="size-4 shrink-0 cursor-pointer accent-primary"
-                    checked={selected.has(key)}
-                    disabled={exporting}
-                    onChange={() => setSelected((current) => toggle(current, key))}
-                  />
-                  {backupAreaOf(key).label}
-                </label>
-              ))}
-            </fieldset>
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6">
+              <fieldset className="flex min-w-0 flex-col gap-2 border-0">
+                <legend className="mb-2 text-[length:var(--fs-10)] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+                  Áreas do backup
+                </legend>
+                {offers.map((offer) => (
+                  <div key={offer.area} className="shrink-0 rounded-lg border border-border bg-background/50 px-3">
+                    <label className="flex h-10 cursor-pointer items-center gap-2.5 text-sm text-foreground">
+                      <AreaCheckbox state={areaState(selected, offer)} disabled={exporting} onChange={() => setSelected((current) => toggleArea(current, offer))} />
+                      {backupAreaOf(offer.area).label}
+                    </label>
+                    {offer.groups.length > 0 ? (
+                      <div role="group" aria-label={`Partes de ${backupAreaOf(offer.area).label}`} className="flex flex-wrap gap-x-5 pb-2 pl-[26px]">
+                        {offer.groups.map((group) => (
+                          <label key={group.key} className="flex min-h-8 cursor-pointer items-center gap-2 text-xs text-foreground/85">
+                            <input
+                              type="checkbox"
+                              className={checkboxClass}
+                              checked={isGroupSelected(selected, offer.area, group.key)}
+                              disabled={exporting}
+                              onChange={() => setSelected((current) => toggleGroup(current, offer.area, group.key))}
+                            />
+                            {group.label}
+                          </label>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
+                {exportedCount > 0 ? (
+                  <label className="mt-2 flex shrink-0 cursor-pointer items-center gap-2.5 px-3 text-sm text-foreground">
+                    <input type="checkbox" className={checkboxClass} checked={exportFiles} disabled={exporting} onChange={() => setExportFiles((current) => !current)} />
+                    Incluir fotos e PDFs
+                    <span className="ml-auto text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+                      {filesText(exportedCount)}, {fileSize(exportedBytes)}
+                    </span>
+                  </label>
+                ) : null}
+              </fieldset>
+            </div>
             <footer className="flex justify-end gap-2 border-t border-border/70 px-5 py-4 sm:px-6">
               <Dialog.Close className={secondaryButtonClass} disabled={exporting}>
                 Cancelar
@@ -420,7 +490,7 @@ export function BackupSection({ areas, history }: { areas: BackupAreaKey[]; hist
               <button
                 type="button"
                 className={primaryButtonClass}
-                disabled={exporting || !available.some((key) => selected.has(key))}
+                disabled={exporting || exported.length === 0}
                 onClick={exportBackup}
               >
                 {exporting ? (
@@ -446,8 +516,8 @@ export function BackupSection({ areas, history }: { areas: BackupAreaKey[]; hist
                     <Dialog.Title className="text-base font-semibold tracking-[-0.02em]">Importar este backup?</Dialog.Title>
                     <Dialog.Description className="mt-1 text-xs leading-5 text-muted-foreground">
                       {pending.exportedAt ? `Exportado em ${formatRefreshDateTime(pending.exportedAt)}. ` : ""}
-                      Os dados de cada área marcada serão substituídos pelos do arquivo; exporte um backup antes se quiser
-                      guardá-los.
+                      O que estiver marcado será substituído pelo do arquivo, e o resto fica como está; exporte um backup antes se quiser
+                      guardar o que existe hoje.
                     </Dialog.Description>
                   </div>
                   <Dialog.Close
@@ -461,17 +531,18 @@ export function BackupSection({ areas, history }: { areas: BackupAreaKey[]; hist
 
                 <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4 sm:px-6">
                   {pending.entries.map((entry) => {
-                    const { label } = backupAreaOf(entry.area);
+                    const { label, partialNote } = backupAreaOf(entry.area);
+                    const offer: Offer = entry.status === "ready" ? offerOf(entry) : { area: entry.area, groups: [] };
+                    const groups = entry.status === "ready" ? importedGroups(entry) : undefined;
+                    const state = areaState(include, offer);
 
                     return (
                       <section key={entry.area} aria-label={label} data-testid={`backup-area-${entry.area}`}>
                         <label className="flex cursor-pointer items-center gap-2.5 text-sm font-semibold">
-                          <input
-                            type="checkbox"
-                            className="size-4 shrink-0 cursor-pointer accent-primary disabled:cursor-not-allowed"
-                            checked={include.has(entry.area)}
+                          <AreaCheckbox
+                            state={state}
                             disabled={entry.status === "blocked" || restoring}
-                            onChange={() => setInclude((current) => toggle(current, entry.area))}
+                            onChange={() => setInclude((current) => toggleArea(current, offer))}
                           />
                           {label}
                           {entry.status === "ready" && entry.summary.range ? (
@@ -494,22 +565,50 @@ export function BackupSection({ areas, history }: { areas: BackupAreaKey[]; hist
                                   <th className="py-1.5 text-right font-semibold">No backup</th>
                                 </tr>
                               </thead>
-                              <tbody>
-                                {entry.summary.rows.map((row) => (
-                                  <tr key={row.label} className="border-t border-border/60">
-                                    <td className="py-1.5 text-foreground/85">{row.label}</td>
-                                    <td className="py-1.5 text-right font-mono text-muted-foreground tabular-nums">{row.current}</td>
-                                    <td className="py-1.5 text-right font-mono text-foreground tabular-nums">{row.file}</td>
-                                  </tr>
-                                ))}
-                              </tbody>
+                              {(offer.groups.length > 0 ? offer.groups : [null]).map((group) => {
+                                const marked = group ? isGroupSelected(include, entry.area, group.key) : true;
+
+                                return (
+                                  <tbody key={group?.key ?? "area"}>
+                                    {group ? (
+                                      <tr className="border-t border-border/60">
+                                        <th scope="rowgroup" colSpan={3} className="font-medium">
+                                          <label className="flex min-h-8 cursor-pointer items-center gap-2 text-foreground">
+                                            <input
+                                              type="checkbox"
+                                              className={checkboxClass}
+                                              checked={marked}
+                                              disabled={restoring}
+                                              onChange={() => setInclude((current) => toggleGroup(current, entry.area, group.key))}
+                                            />
+                                            {group.label}
+                                          </label>
+                                        </th>
+                                      </tr>
+                                    ) : null}
+                                    {entry.summary.rows
+                                      .filter((row) => !group || (row.table !== null && group.tables.includes(row.table)))
+                                      .map((row) => (
+                                          <tr key={row.label} className={`border-t border-border/60 ${marked ? "" : "opacity-45"}`}>
+                                            <td className={`py-1.5 text-foreground/85 ${group ? "pl-6" : ""}`}>{row.label}</td>
+                                            <td className="py-1.5 text-right font-mono text-muted-foreground tabular-nums">{row.current}</td>
+                                            <td className="py-1.5 text-right font-mono text-foreground tabular-nums">{row.file}</td>
+                                          </tr>
+                                      ))}
+                                  </tbody>
+                                );
+                              })}
                             </table>
-                            {entry.area === "investments" ? (
+                            {entry.area === "investments" && state !== "none" && includesTable(entry.area, groups, "marketQuotes") ? (
                               <p className="mt-2 text-[length:var(--fs-11)] leading-5 text-muted-foreground">
                                 Das cotações automáticas, que são de todos, só entram as que faltarem.
                               </p>
                             ) : null}
-                            {[...entry.summary.warnings, ...filesNote(entry, pending.files)].map((message) => (
+                            {[
+                              ...entry.summary.warnings,
+                              ...(state === "none" ? [] : filesNote(entry, importFiles ? pending.files : NO_FILES, groups)),
+                              ...(state !== "none" && groups && partialNote ? [partialNote] : []),
+                            ].map((message) => (
                               <p key={message} className="mt-2 text-[length:var(--fs-11)] leading-5 text-muted-foreground">
                                 {message}
                               </p>
@@ -519,6 +618,13 @@ export function BackupSection({ areas, history }: { areas: BackupAreaKey[]; hist
                       </section>
                     );
                   })}
+                  {importedFileCount > 0 ? (
+                    <label className="flex cursor-pointer items-center gap-2.5 border-t border-border/70 pt-4 text-sm text-foreground">
+                      <input type="checkbox" className={checkboxClass} checked={importFiles} disabled={restoring} onChange={() => setImportFiles((current) => !current)} />
+                      Incluir fotos e PDFs
+                      <span className="ml-auto text-xs whitespace-nowrap text-muted-foreground tabular-nums">{filesText(importedFileCount)}</span>
+                    </label>
+                  ) : null}
                 </div>
 
                 <footer className="flex justify-end gap-2 border-t border-border/70 px-5 py-4 sm:px-6">
@@ -528,7 +634,7 @@ export function BackupSection({ areas, history }: { areas: BackupAreaKey[]; hist
                   <button
                     type="button"
                     className={primaryButtonClass}
-                    disabled={restoring || include.size === 0}
+                    disabled={restoring || imported.length === 0}
                     onClick={restore}
                   >
                     {restoring ? <CircleNotchIcon aria-hidden="true" className="animate-spin" size={14} weight="bold" /> : null}

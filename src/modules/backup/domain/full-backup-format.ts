@@ -1,10 +1,11 @@
 import type { AppModule } from "@/generated/prisma/enums";
-import { BACKUP_FORMAT, BACKUP_TABLES } from "@/modules/backup/domain/backup-format";
+import { BACKUP_FORMAT, BACKUP_GROUPS, BACKUP_TABLES } from "@/modules/backup/domain/backup-format";
+import type { BackupGroup } from "@/modules/backup/domain/backup-groups";
 import { currentFormatName } from "@/modules/backup/domain/format-name";
-import { DIET_BACKUP_FORMAT, DIET_BACKUP_TABLES } from "@/modules/diet/domain/diet-backup-format";
+import { DIET_BACKUP_FORMAT, DIET_BACKUP_GROUPS, DIET_BACKUP_TABLES } from "@/modules/diet/domain/diet-backup-format";
 import { FAMILY_BACKUP_FORMAT, FAMILY_BACKUP_TABLES } from "@/modules/family-expenses/domain/family-backup-format";
 import { HEALTH_BACKUP_FORMAT, HEALTH_BACKUP_TABLES } from "@/modules/health/domain/health-backup-format";
-import { INCOME_BACKUP_FORMAT, INCOME_BACKUP_TABLES } from "@/modules/income/domain/income-backup-format";
+import { INCOME_BACKUP_FORMAT, INCOME_BACKUP_GROUPS, INCOME_BACKUP_TABLES } from "@/modules/income/domain/income-backup-format";
 import { TRAINING_BACKUP_FORMAT, TRAINING_BACKUP_TABLES } from "@/modules/training/domain/training-backup-format";
 
 // Backup único (spec 112): um envelope sobre os arquivos próprios das áreas, que
@@ -30,6 +31,10 @@ export type BackupArea = {
   restoreUrl: string;
   /** As tabelas que o resumo da conferência mostra, na ordem do arquivo. */
   tables: readonly BackupAreaTable[];
+  /** As partes que se exportam e se restauram sozinhas (spec 145); vazio: a área vai inteira. */
+  groups: readonly BackupGroup[];
+  /** O que avisar ao trocar só uma parte, quando os números de uma dependem da outra. */
+  partialNote?: string;
 };
 
 /** As áreas com backup, na ordem em que o arquivo as grava e a restauração as aplica. */
@@ -43,6 +48,8 @@ export const BACKUP_AREAS: readonly BackupArea[] = [
     restoreUrl: "/api/backup/restore",
     // As tabelas auxiliares da carteira não têm rótulo e ficam fora do resumo.
     tables: BACKUP_TABLES.flatMap((table) => (table.label ? [{ key: table.key, label: table.label }] : [])),
+    groups: BACKUP_GROUPS,
+    partialNote: "As metas usam os nomes das categorias da carteira: confira-as depois de trocar só uma parte.",
   },
   {
     key: "familyExpenses",
@@ -52,6 +59,7 @@ export const BACKUP_AREAS: readonly BackupArea[] = [
     exportUrl: "/api/gastos-familiares/backup",
     restoreUrl: "/api/gastos-familiares/backup/restore",
     tables: FAMILY_BACKUP_TABLES,
+    groups: [],
   },
   {
     key: "income",
@@ -61,6 +69,8 @@ export const BACKUP_AREAS: readonly BackupArea[] = [
     exportUrl: "/api/recebimentos/backup",
     restoreUrl: "/api/recebimentos/backup/restore",
     tables: INCOME_BACKUP_TABLES,
+    groups: INCOME_BACKUP_GROUPS,
+    partialNote: "O valor das horas extras sai dos holerites: trocar só uma parte pode mudá-lo.",
   },
   {
     key: "health",
@@ -70,6 +80,7 @@ export const BACKUP_AREAS: readonly BackupArea[] = [
     exportUrl: "/api/saude/backup",
     restoreUrl: "/api/saude/backup/restore",
     tables: HEALTH_BACKUP_TABLES,
+    groups: [],
   },
   {
     key: "diet",
@@ -79,6 +90,7 @@ export const BACKUP_AREAS: readonly BackupArea[] = [
     exportUrl: "/api/dieta/backup",
     restoreUrl: "/api/dieta/backup/restore",
     tables: DIET_BACKUP_TABLES,
+    groups: DIET_BACKUP_GROUPS,
   },
   {
     key: "training",
@@ -88,6 +100,7 @@ export const BACKUP_AREAS: readonly BackupArea[] = [
     exportUrl: "/api/treinos/backup",
     restoreUrl: "/api/treinos/backup/restore",
     tables: TRAINING_BACKUP_TABLES,
+    groups: [],
   },
 ];
 
@@ -143,7 +156,8 @@ const NOT_A_BACKUP = "O arquivo não é um backup deste aplicativo.";
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const exportedAtOf = (file: Record<string, unknown>) => (typeof file.exportedAt === "string" ? file.exportedAt : null);
+/** Uma data ilegível vale como ausente: a tela a formata e quebraria com ela. */
+const exportedAtOf = (file: Record<string, unknown>) => (typeof file.exportedAt === "string" && !Number.isNaN(Date.parse(file.exportedAt)) ? file.exportedAt : null);
 
 /**
  * Reconhece o arquivo escolhido: o completo ou o arquivo próprio de uma área

@@ -1068,6 +1068,8 @@ model BackupImportLog {
   /// Quando o arquivo restaurado foi exportado.
   exportedAt    DateTime @map("exported_at") @db.Timestamptz(3)
   formatVersion Int      @map("format_version")
+  /// Os grupos restaurados (spec 145), quando não foi a área inteira; vazio: a área inteira.
+  groups        String[] @default([])
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, importedAt])
