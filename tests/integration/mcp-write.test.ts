@@ -196,20 +196,20 @@ const INCOME_WRITE_TOOLS = [
 // Saúde (o comportamento delas é de mcp-write-health.test.ts).
 const HEALTH_WRITE_TOOLS = ["salvar_remedio", "excluir_remedio", "registrar_doses", "corrigir_dose", "apagar_doses"];
 // Dieta (o comportamento delas é de mcp-write-diet.test.ts).
-const DIET_WRITE_TOOLS = ["salvar_dieta", "salvar_macros_dieta", "salvar_alimento_dieta", "salvar_checkin", "salvar_fase_dieta", "salvar_evento_dieta", "salvar_ajuste_dieta", "salvar_foto_dieta", "apagar_da_dieta"];
+const DIET_WRITE_TOOLS = ["salvar_dieta", "salvar_macros_dieta", "salvar_alimento_dieta", "salvar_checkin", "salvar_fase_dieta", "salvar_evento_dieta", "salvar_ajuste_dieta", "salvar_foto_dieta", "apagar_da_dieta", "enviar_foto_dieta", "enviar_pdf_dieta"];
 const ALL_WRITE_TOOLS = [...WRITE_TOOLS, ...FAMILY_WRITE_TOOLS, ...INCOME_WRITE_TOOLS, ...HEALTH_WRITE_TOOLS, ...DIET_WRITE_TOOLS];
 
-test("tools/list: a leitura vê 10 ferramentas; a escrita vê as de gravação, anotadas, com esquema válido", { skip: !isolated }, async () => {
+test("tools/list: a leitura vê 11 ferramentas; a escrita vê as de gravação, anotadas, com esquema válido", { skip: !isolated }, async () => {
   const read = (await rpc(principalOf(alice, "leitura"), "tools/list")).result as { tools: { name: string }[] };
-  assert.equal(read.tools.length, 10);
+  assert.equal(read.tools.length, 11);
   assert.ok(!read.tools.some((tool) => ALL_WRITE_TOOLS.includes(tool.name)));
 
   const write = (await rpc(writer(alice), "tools/list")).result as {
     tools: { name: string; inputSchema: Record<string, unknown>; annotations: { readOnlyHint: boolean; destructiveHint: boolean } }[];
   };
-  assert.deepEqual(write.tools.slice(10).map((tool) => tool.name), ALL_WRITE_TOOLS);
+  assert.deepEqual(write.tools.slice(11).map((tool) => tool.name), ALL_WRITE_TOOLS);
 
-  for (const tool of write.tools.slice(10)) {
+  for (const tool of write.tools.slice(11)) {
     assert.equal(tool.annotations.readOnlyHint, false, tool.name);
     assert.equal(tool.inputSchema.type, "object", tool.name);
     assert.ok(!("$schema" in tool.inputSchema));

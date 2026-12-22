@@ -52,7 +52,7 @@ export function PhotoComparison({ left, right }: { left: PhotoSide; right: Photo
                   className="block cursor-zoom-in overflow-hidden rounded-xl border border-border bg-background/60 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element -- arquivo privado servido pela rota com sessão; sem otimização da Vercel */}
-                  <img src={photoUrl(photo.id)} alt={`${POSE_LABELS[pose]}, ${formatDateLong(photo.takenOn)}`} loading="lazy" className="aspect-[3/4] w-full object-cover" />
+                  <img src={photoUrl(photo)} alt={`${POSE_LABELS[pose]}, ${formatDateLong(photo.takenOn)}`} loading="lazy" className="aspect-[3/4] w-full object-cover" />
                 </button>
               ) : (
                 <div key={index} className="grid aspect-[3/4] place-items-center rounded-xl border border-dashed border-border text-[length:var(--fs-11)] text-muted-foreground">
@@ -252,7 +252,7 @@ function Viewer({ slides, start, onDeleted }: { slides: Slide[]; start: number; 
             >
               <div className="overflow-hidden max-sm:size-full sm:aspect-[3/4] sm:w-[min(100cqw,75cqh)] sm:rounded-2xl sm:border sm:border-border sm:bg-card">
                 {/* eslint-disable-next-line @next/next/no-img-element -- arquivo privado servido pela rota com sessão; sem otimização da Vercel */}
-                <img src={photoUrl(slide.photo.id)} alt={`${POSE_LABELS[slide.photo.pose]}, ${slide.side}, ${formatDateLong(slide.photo.takenOn)}`} draggable={false} className="size-full object-cover sm:object-contain" />
+                <img src={photoUrl(slide.photo)} alt={`${POSE_LABELS[slide.photo.pose]}, ${slide.side}, ${formatDateLong(slide.photo.takenOn)}`} draggable={false} className="size-full object-cover sm:object-contain" />
               </div>
             </div>
           ))}

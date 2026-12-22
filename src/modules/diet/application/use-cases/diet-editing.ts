@@ -17,8 +17,8 @@ import type {
 } from "@/modules/diet/application/diet-input";
 import { DietUniqueConflict, type DietRepository, type ItemNumbers } from "@/modules/diet/application/ports/diet";
 import { dateOnlyToDate, dateToDateOnly, type DateOnly } from "@/modules/diet/domain/dates";
-import { CHECK_IN_NOT_FOUND, DELETE_MESSAGES, DietEditError, PHOTO_NOT_FOUND, PLAN_NOT_FOUND, type DeletableDietRecord } from "@/modules/diet/domain/diet-rules";
-import { cleanFileName, detectImage, isPdf, MAX_PDF_BYTES, MAX_PHOTO_BYTES, photoKey, planFileKey } from "@/modules/diet/domain/files";
+import { CHECK_IN_NOT_FOUND, DELETE_MESSAGES, DietEditError, FILE_CHANGED, FOOD_NOT_FOUND, PHOTO_NOT_FOUND, PLAN_NOT_FOUND, PLAN_WITHOUT_FILE, type DeletableDietRecord } from "@/modules/diet/domain/diet-rules";
+import { cleanFileName, detectImage, isPdf, MAX_PDF_BYTES, MAX_PHOTO_BYTES, photoKey, planFileKey, versionedKey } from "@/modules/diet/domain/files";
 import { isCatalogSource, macrosOfParts, referenceOfParts, similarFoods, type CatalogFood, type FoodPart } from "@/modules/diet/domain/foods";
 import { overlappingPhase } from "@/modules/diet/domain/phases";
 import { LIMITS, normalizeLabel } from "@/modules/diet/domain/text";
@@ -28,6 +28,8 @@ import { LIMITS, normalizeLabel } from "@/modules/diet/domain/text";
 // produção, pasta local nos testes); sem ele, quem precisa de arquivo recusa.
 
 export type DietDependencies = { unitOfWork: UnitOfWork<DietRepository>; storage: FileStorage | null; userId: string };
+export type PhotoField = Exclude<keyof PhotoFieldsInput, "id">;
+export type SavePhotoOptions = { replace?: readonly PhotoField[] };
 export type DietFile = { bytes: Uint8Array; contentType: string; fileName: string };
 
 const toDate = (value: DateOnly | null) => (value === null ? null : dateOnlyToDate(value));
@@ -48,6 +50,20 @@ function requireStorage(storage: FileStorage | null): FileStorage {
     throw new DietEditError("O armazenamento de arquivos não está configurado neste servidor.");
   }
   return storage;
+}
+
+/**
+ * Grava um arquivo novo num caminho só dele e o devolve: o padrão do id (é por ele que um backup sem arquivos o
+ * reencontra) ou, se já há algo lá, outro. Nenhum envio escreve por cima do arquivo que outro pedido usa ou vai apagar.
+ */
+async function storeNew(storage: FileStorage, standard: string, bytes: Uint8Array, contentType: string) {
+  if (await storage.create(standard, bytes, contentType)) {
+    return standard;
+  }
+
+  const key = versionedKey(standard, randomUUID().slice(0, 8));
+  await storage.put(key, bytes, contentType);
+  return key;
 }
 
 // ---------------------------------------------------------------------------------------------------- números dos itens
@@ -210,15 +226,72 @@ export class DietEditing {
         throw new DietEditError("Envie o PDF da dieta, de até 10 MB.");
       }
 
-      if (!(await this.deps.unitOfWork.run((diet) => diet.planExists(planId)))) {
+      const { unitOfWork, userId } = this.deps;
+      const plan = await unitOfWork.run((diet) => diet.planFileKey(planId));
+
+      if (!plan) {
         throw new DietEditError(PLAN_NOT_FOUND);
       }
 
-      const key = planFileKey(this.deps.userId, planId);
-      await requireStorage(this.deps.storage).put(key, bytes, "application/pdf");
-      await this.deps.unitOfWork.run((diet) =>
-        diet.setPlanFile(planId, { fileKey: key, fileName: cleanFileName(fileName), fileBytes: bytes.length, fileContentType: "application/pdf" }),
-      );
+      const storage = requireStorage(this.deps.storage);
+      const key = await storeNew(storage, planFileKey(userId, planId), bytes, "application/pdf");
+      const file = { fileKey: key, fileName: cleanFileName(fileName), fileBytes: bytes.length, fileContentType: "application/pdf" };
+      await this.swapFile(key, plan.fileKey, (diet) => diet.setPlanFile(planId, file, plan.fileKey), async (diet) => (await diet.planFileKey(planId))?.fileKey);
+    });
+  }
+
+  /**
+   * Aponta o registro para o arquivo que este pedido acabou de guardar e só então apaga o anterior. Se o registro mudou no meio, este
+   * pedido desiste e apaga só o que ele mesmo gravou, nunca o arquivo que o registro usa.
+   */
+  private async swapFile(key: string, previous: string | null, point: (diet: DietRepository) => Promise<boolean>, currentKey: (diet: DietRepository) => Promise<string | null | undefined>) {
+    const { unitOfWork, storage } = this.deps;
+
+    try {
+      if (!(await unitOfWork.run(point))) {
+        throw new DietEditError(FILE_CHANGED);
+      }
+    } catch (error) {
+      // Sem conseguir ler o registro, o arquivo fica: sobrar é melhor que apagar o que está em uso.
+      const current = await unitOfWork.run(currentKey).catch(() => key);
+
+      if (current !== key) {
+        await storage?.delete(key).catch(() => undefined);
+      }
+
+      throw error instanceof DietUniqueConflict ? new DietEditError(FILE_CHANGED) : error;
+    }
+
+    if (previous !== null && previous !== key) {
+      await storage?.delete(previous);
+    }
+  }
+
+  /**
+   * Tira o PDF da dieta: a linha primeiro, depois o arquivo. As refeições e o texto extraído ficam. `confirmedKey`: o
+   * PDF que o usuário confirmou; se já é outro, recusa.
+   */
+  removePlanFile(planId: string, confirmedKey?: string) {
+    return expected(async () => {
+      const fileKey = await this.deps.unitOfWork.run(async (diet) => {
+        const plan = await diet.planFileKey(planId);
+
+        if (!plan) {
+          throw new DietEditError(PLAN_NOT_FOUND);
+        }
+
+        if (!plan.fileKey) {
+          throw new DietEditError(PLAN_WITHOUT_FILE);
+        }
+
+        if ((confirmedKey !== undefined && plan.fileKey !== confirmedKey) || !(await diet.setPlanFile(planId, null, plan.fileKey))) {
+          throw new DietEditError(FILE_CHANGED);
+        }
+
+        return plan.fileKey;
+      });
+
+      await this.deps.storage?.delete(fileKey);
     });
   }
 
@@ -310,9 +383,11 @@ export class DietEditing {
 
   /**
    * Guarda uma foto de evolução. O tipo vem dos bytes (JPEG, PNG, WebP ou HEIC, até 15 MB). Repetir o envio com o
-   * mesmo id troca o arquivo e os dados, sem duplicar; sem a linha, o arquivo novo não fica órfão.
+   * mesmo id troca o arquivo e os dados, sem duplicar; sem a linha, o arquivo novo não fica órfão. Com `replace`, a foto
+   * precisa existir (uma troca que chega depois de a foto ser apagada não a traz de volta) e só os campos listados mudam:
+   * o que o usuário corrigiu enquanto o arquivo vinha fica.
    */
-  savePhoto(fields: PhotoFieldsInput, bytes: Uint8Array) {
+  savePhoto(fields: PhotoFieldsInput, bytes: Uint8Array, { replace }: SavePhotoOptions = {}) {
     return expected(async () => {
       const image = bytes.length > 0 && bytes.length <= MAX_PHOTO_BYTES ? detectImage(bytes) : null;
 
@@ -326,26 +401,20 @@ export class DietEditing {
         throw new DietEditError(CHECK_IN_NOT_FOUND);
       }
 
-      const key = photoKey(userId, fields.id, image.contentType);
       const storage = requireStorage(this.deps.storage);
       const existing = await unitOfWork.run((diet) => diet.photo(fields.id));
-      await storage.put(key, bytes, image.contentType);
 
+      if (replace && !existing) {
+        throw new DietEditError(PHOTO_NOT_FOUND);
+      }
+
+      const key = await storeNew(storage, photoKey(userId, fields.id, image.contentType), bytes, image.contentType);
       const { id, ...rest } = fields;
-      const data = { ...rest, takenOn: dateOnlyToDate(fields.takenOn), fileKey: key, contentType: image.contentType, bytes: bytes.length, width: image.width, height: image.height };
-
-      try {
-        await unitOfWork.run((diet) => diet.savePhoto(id, data, existing !== null));
-      } catch (error) {
-        if (!existing || existing.fileKey !== key) {
-          await storage.delete(key).catch(() => undefined);
-        }
-        throw error;
-      }
-
-      if (existing && existing.fileKey !== key) {
-        await storage.delete(existing.fileKey);
-      }
+      const values = { ...rest, takenOn: dateOnlyToDate(fields.takenOn) };
+      const changed = replace ? Object.fromEntries(replace.map((field) => [field, values[field]])) : values;
+      const data = { ...changed, fileKey: key, contentType: image.contentType, bytes: bytes.length, width: image.width, height: image.height };
+      const previous = existing?.fileKey ?? null;
+      await this.swapFile(key, previous, (diet) => diet.savePhoto(id, data, previous), async (diet) => (await diet.photo(id))?.fileKey);
 
       return { id, created: !existing };
     });
@@ -446,6 +515,24 @@ export class DietEditing {
         throw error instanceof DietUniqueConflict ? new DietEditError("Este alimento já está no cadastro.") : error;
       }
     });
+  }
+
+  /** Apaga um alimento do cadastro, só se nenhuma dieta o usa: as calorias delas saem dele. */
+  deleteFood(id: string) {
+    return expected(() =>
+      this.deps.unitOfWork.run(async (diet) => {
+        const plans = await diet.plansUsingFood(id);
+
+        if (plans.length > 0) {
+          const shown = plans.slice(0, 5).join(", ");
+          throw new DietEditError(`Este alimento está em uso (${shown}${plans.length > 5 ? ` e mais ${plans.length - 5}` : ""}). Troque-o nessas dietas antes de apagar.`);
+        }
+
+        if ((await diet.deleteFood(id)) === 0) {
+          throw new DietEditError(FOOD_NOT_FOUND);
+        }
+      }),
+    );
   }
 }
 

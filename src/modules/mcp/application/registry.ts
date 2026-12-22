@@ -1,3 +1,4 @@
+import { DIET_FILE_TOOLS } from "@/modules/mcp/application/diet-file-tools";
 import { DIET_READ_TOOLS, DIET_WRITE_TOOLS } from "@/modules/mcp/application/diet-tools";
 import { HEALTH_READ_TOOLS, HEALTH_WRITE_TOOLS } from "@/modules/mcp/application/health-tools";
 import { PLANNING_READ_TOOLS } from "@/modules/mcp/application/planning-tools";
@@ -23,4 +24,5 @@ export const TOOLS: readonly ToolDefinition[] = [
   ...INCOME_WRITE_TOOLS,
   ...HEALTH_WRITE_TOOLS,
   ...DIET_WRITE_TOOLS,
+  ...DIET_FILE_TOOLS,
 ];

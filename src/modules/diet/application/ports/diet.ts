@@ -37,6 +37,8 @@ export type StructureRows = {
 
 export type ItemFoodRow = { id: string; itemId: string; foodId: string; position: number; grams: number };
 
+export type PlanFileData = { fileKey: string; fileName: string; fileBytes: number; fileContentType: string };
+
 export type FoodRecord = CatalogFood & { normalizedName: string };
 
 export type ItemUsingFood = { id: string; referenceName: string | null; foods: { food: CatalogFood; grams: number }[] };
@@ -54,7 +56,8 @@ export interface DietRepository {
   replaceItemFoods(itemIds: readonly string[], rows: readonly ItemFoodRow[]): Promise<void>;
   planFileKey(id: string): Promise<{ fileKey: string | null } | null>;
   deletePlan(id: string): Promise<void>;
-  setPlanFile(id: string, file: { fileKey: string; fileName: string; fileBytes: number; fileContentType: string }): Promise<void>;
+  /** Nulo tira o PDF da dieta. Só grava se o caminho guardado ainda for `expectedKey`; falso se mudou. */
+  setPlanFile(id: string, file: PlanFileData | null, expectedKey: string | null): Promise<boolean>;
   planFile(id: string): Promise<{ fileKey: string | null; fileName: string | null } | null>;
 
   checkInExists(id: string): Promise<boolean>;
@@ -71,7 +74,8 @@ export interface DietRepository {
   deleteRecord(kind: DeletableDietRecord, id: string): Promise<number>;
 
   photo(id: string): Promise<{ fileKey: string; contentType: string; takenOn: Date; pose: string } | null>;
-  savePhoto(id: string, data: Data, exists: boolean): Promise<void>;
+  /** Cria com `expectedKey` nulo (lança `DietUniqueConflict` se o id já existe); senão altera, só se o caminho ainda for esse. Falso se mudou. */
+  savePhoto(id: string, data: Data, expectedKey: string | null): Promise<boolean>;
   updatePhotoFields(id: string, data: Data): Promise<number>;
   deletePhoto(id: string): Promise<void>;
 
@@ -80,4 +84,8 @@ export interface DietRepository {
   /** Lança `DietUniqueConflict`. */
   saveFood(id: string, data: Data, exists: boolean): Promise<void>;
   itemsUsingFood(foodId: string): Promise<ItemUsingFood[]>;
+  /** Os rótulos das dietas que usam o alimento. */
+  plansUsingFood(foodId: string): Promise<string[]>;
+  /** Quantos apagou. */
+  deleteFood(id: string): Promise<number>;
 }

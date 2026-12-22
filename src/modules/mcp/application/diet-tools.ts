@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { runAsUser } from "@/lib/user-db";
 import { getDietContext } from "@/modules/diet/application/diet-db";
-import { saveFood } from "@/modules/diet/application/diet-foods";
+import { deleteFood, saveFood } from "@/modules/diet/application/diet-foods";
 import {
   deleteAdjustment,
   deleteCheckIn,
@@ -11,6 +11,7 @@ import {
   deletePhase,
   deletePhoto,
   deletePlan,
+  removePlanFile,
   saveAdjustment,
   saveCheckIn,
   saveEvent,
@@ -40,6 +41,7 @@ import {
 import { getDietPlanDetail, getDietSummary, type DietPeriod, type DietPlanSummary } from "@/modules/diet/application/get-diet-view";
 import { dateToDateOnly } from "@/modules/diet/domain/dates";
 import type { DailyAverage, Macros } from "@/modules/diet/domain/macros";
+import { PLAN_WITHOUT_FILE } from "@/modules/diet/domain/diet-rules";
 import { dietsOfPeriod } from "@/modules/diet/domain/periods";
 import { snapshotDiet, type Changes, type DietRecordKind } from "@/modules/mcp/application/change-report";
 import { confirmationField, ToolInputError, type ToolContext, type ToolDefinition } from "@/modules/mcp/application/tool-kit";
@@ -235,7 +237,7 @@ type RecordArgs = { id?: string; requestId?: string };
 const FIELD_NAMES: Record<string, string> = { startDate: "início", endDate: "fim", label: "rótulo", date: "data" };
 
 /** Confere com o esquema da tela; o erro diz o campo, sem repetir o valor. */
-function check<T>(schema: z.ZodType<T>, value: unknown): T {
+export function check<T>(schema: z.ZodType<T>, value: unknown): T {
   const parsed = schema.safeParse(value);
 
   if (!parsed.success) {
@@ -278,7 +280,7 @@ async function merge(args: RecordArgs & Record<string, unknown>, missing: string
 const dayOf = (value: Date | null) => (value ? dateToDateOnly(value) : null);
 
 /** Roda como o dono, com a área conferida, o "antes e depois" do registro e a tela atualizada. */
-async function inDiet<T>(
+export async function inDiet<T>(
   context: ToolContext,
   kind: DietRecordKind,
   ids: readonly string[],
@@ -329,7 +331,7 @@ const savePlanTool: ToolDefinition = {
   name: "salvar_dieta",
   title: "Cadastrar ou alterar uma dieta",
   access: "write",
-  description: `Cadastra a dieta que o profissional passou (por exemplo, lendo o PDF que o usuário enviou) ou altera uma existente. Transcreva as refeições como estão no PDF, com a quantidade e a unidade (G, ML ou UNIT); o que for 'ou' vai em alternatives. ${REFERENCE_ORDER} O arquivo PDF em si se anexa pela tela.`,
+  description: `Cadastra a dieta que o profissional passou (por exemplo, lendo o PDF que o usuário enviou) ou altera uma existente. Transcreva as refeições como estão no PDF, com a quantidade e a unidade (G, ML ou UNIT); o que for 'ou' vai em alternatives. ${REFERENCE_ORDER} O arquivo PDF em si se guarda com enviar_pdf_dieta.`,
   schema: savePlanInput,
   async run(args: z.infer<typeof savePlanInput>, context) {
     const id = args.id ?? args.requestId ?? "";
@@ -450,7 +452,7 @@ const saveCheckInTool: ToolDefinition = {
   title: "Registrar ou alterar um check-in",
   access: "write",
   description:
-    "Registra o check-in no formato do relato do usuário (peso, notas, fome, digestão, sono, intestino, treino) ou altera um existente. O relato conta como foi o período que termina nele. Deixe vazio o que o usuário não disse; nunca invente. As fotos se enviam pela tela.",
+    "Registra o check-in no formato do relato do usuário (peso, notas, fome, digestão, sono, intestino, treino) ou altera um existente. O relato conta como foi o período que termina nele. Deixe vazio o que o usuário não disse; nunca invente. As fotos entram depois, uma a uma, por enviar_foto_dieta.",
   schema: saveCheckInInput,
   async run(args: z.infer<typeof saveCheckInInput>, context) {
     const id = args.id ?? args.requestId ?? "";
@@ -562,7 +564,7 @@ const savePhotoTool: ToolDefinition = {
   title: "Corrigir os dados de uma foto",
   access: "write",
   description:
-    "Corrige a data, a pose, o jejum, o check-in ou a observação de uma foto que já existe. Não envia nem troca o arquivo: as fotos se enviam pela tela (e se apagam por apagar_da_dieta).",
+    "Corrige a data, a pose, o jejum, o check-in ou a observação de uma foto que já existe. Não mexe no arquivo: para enviar ou trocar, use enviar_foto_dieta; para apagar, apagar_da_dieta.",
   schema: savePhotoInput,
   async run(args: z.infer<typeof savePhotoInput>, context) {
     return inDiet(
@@ -620,11 +622,14 @@ const DELETABLE = {
   evento: { kind: "eventos", run: deleteEvent, loses: null },
   ajuste: { kind: "ajustes", run: deleteAdjustment, loses: null },
   foto: { kind: "fotos", run: deletePhoto, loses: "o arquivo" },
+  // O id é o da dieta: tira só o PDF, e as refeições e os macros ficam.
+  pdf: { kind: "dietas", run: removePlanFile, loses: null },
+  alimento: { kind: "cadastro", run: deleteFood, loses: null },
 } as const satisfies Record<string, { kind: DietRecordKind; run: (id: string) => Promise<void>; loses: string | null }>;
 
 const deleteInput = z.object({
   tipo: z.enum(Object.keys(DELETABLE) as [keyof typeof DELETABLE, ...(keyof typeof DELETABLE)[]]),
-  id: dietId.describe("O id do registro (resumo_dieta ou detalhe_dieta)."),
+  id: dietId.describe("O id do registro (resumo_dieta ou detalhe_dieta). Em 'pdf', o id da dieta; em 'alimento', diet_foods.id."),
   confirmacao: confirmationField,
 });
 
@@ -636,7 +641,7 @@ const deleteTool: ToolDefinition = {
   access: "write",
   destructive: true,
   description:
-    "Apaga uma dieta, um check-in, uma fase, um evento, um ajuste ou uma foto. Duas etapas: a primeira chamada não grava e devolve o resumo e um codigo_de_confirmacao; mostre o resumo ao usuário e, só se ele confirmar, chame de novo com os mesmos argumentos e confirmacao=<código>. Não há desfazer, e fotos e PDFs apagados não voltam.",
+    "Apaga uma dieta, um check-in, uma fase, um evento, um ajuste, uma foto, só o PDF de uma dieta (pdf) ou um alimento do cadastro que nenhuma dieta usa (alimento). Duas etapas: a primeira chamada não grava e devolve o resumo e um codigo_de_confirmacao; mostre o resumo ao usuário e, só se ele confirmar, chame de novo com os mesmos argumentos e confirmacao=<código>. Não há desfazer, e fotos e PDFs apagados não voltam.",
   schema: deleteInput,
   async preview(args: DeleteArgs, context) {
     const { kind, loses } = DELETABLE[args.tipo];
@@ -646,11 +651,24 @@ const deleteTool: ToolDefinition = {
       throw new ToolInputError("Registro não encontrado. Confira o tipo e o id em resumo_dieta ou detalhe_dieta.");
     }
 
-    return { resumo: { acao: `Apagar ${args.tipo}`, registro: row, ...(loses ? { tambemApaga: loses } : {}) } };
+    if (args.tipo === "pdf" && !row.fileBytes) {
+      throw new ToolInputError(PLAN_WITHOUT_FILE);
+    }
+
+    return { resumo: { acao: args.tipo === "pdf" ? "Apagar só o PDF desta dieta (o resto fica)" : `Apagar ${args.tipo}`, registro: row, ...(loses ? { tambemApaga: loses } : {}) } };
   },
-  async run(args: DeleteArgs, context) {
+  // Só o PDF: o id é o da dieta, então um PDF trocado depois do resumo seria apagado no lugar do que o usuário viu.
+  async confirmationState(args: DeleteArgs, context) {
+    if (args.tipo !== "pdf") {
+      return null;
+    }
+
+    const plan = await asOwner(context, async () => (await getDietContext()).prisma.dietPlan.findFirst({ where: { id: args.id }, select: { fileKey: true } }));
+    return plan?.fileKey ?? null;
+  },
+  async run(args: DeleteArgs, context, state) {
     const { kind, run } = DELETABLE[args.tipo];
-    return inDiet(context, kind, [args.id], () => run(args.id), () => ({ message: "Registro apagado." }));
+    return inDiet(context, kind, [args.id], () => (args.tipo === "pdf" ? removePlanFile(args.id, state ?? undefined) : run(args.id)), () => ({ message: "Registro apagado." }));
   },
 };
 

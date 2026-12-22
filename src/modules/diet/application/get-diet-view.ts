@@ -22,7 +22,7 @@ export type Pose = "FRONT" | "LEFT" | "BACK" | "RIGHT" | "OTHER";
 
 export type DietPhaseView = { id: string; name: string; kind: PhaseKind; startDate: DateOnly; endDate: DateOnly | null; notes: string | null };
 export type DietEventView = { id: string; date: DateOnly; endDate: DateOnly | null; category: string; description: string };
-export type DietPhotoView = { id: string; checkInId: string | null; takenOn: DateOnly; pose: Pose; fasted: boolean | null; width: number | null; height: number | null; notes: string | null };
+export type DietPhotoView = { id: string; checkInId: string | null; takenOn: DateOnly; pose: Pose; fasted: boolean | null; width: number | null; height: number | null; notes: string | null; /** Muda quando o arquivo é trocado: o endereço da imagem muda junto. */ version: number };
 
 /** O relato de um check-in, no formato pedido pelo profissional. */
 export type DietCheckInView = {
@@ -178,7 +178,7 @@ function checkInViews(data: Loaded): DietCheckInView[] {
     report: checkIn.report,
     photos: data.photos
       .filter((photo) => photo.checkInId === checkIn.id)
-      .map((photo) => ({ id: photo.id, checkInId: photo.checkInId, takenOn: day(photo.takenOn), pose: photo.pose, fasted: photo.fasted, width: photo.width, height: photo.height, notes: photo.notes })),
+      .map((photo) => ({ id: photo.id, checkInId: photo.checkInId, takenOn: day(photo.takenOn), pose: photo.pose, fasted: photo.fasted, width: photo.width, height: photo.height, notes: photo.notes, version: photo.updatedAt.getTime() })),
     step: checkIn.weightKg === null ? null : (steps.get(day(checkIn.date)) ?? null),
   }));
 }

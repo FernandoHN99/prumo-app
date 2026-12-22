@@ -44,8 +44,25 @@ export class R2Storage implements FileStorage {
     return `${this.base}/${key.split("/").map(encodeURIComponent).join("/")}`;
   }
 
+  private send(key: string, bytes: Uint8Array, headers: Record<string, string>) {
+    return this.client.fetch(this.urlOf(key), { method: "PUT", body: bytes as BodyInit, headers: { ...headers, "content-length": String(bytes.length) }, signal: AbortSignal.timeout(R2_TIMEOUT_MS) });
+  }
+
+  async create(key: string, bytes: Uint8Array, contentType: string) {
+    // Gravação condicional da API S3: 412 se já existe um objeto no caminho.
+    const response = await this.send(key, bytes, { "content-type": contentType, "if-none-match": "*" });
+
+    if (response.status === 412) return false;
+
+    if (!response.ok) {
+      throw new StorageError(`O armazenamento recusou o arquivo (${response.status}).`);
+    }
+
+    return true;
+  }
+
   async put(key: string, bytes: Uint8Array, contentType: string) {
-    const response = await this.client.fetch(this.urlOf(key), { method: "PUT", body: bytes as BodyInit, headers: { "content-type": contentType, "content-length": String(bytes.length) }, signal: AbortSignal.timeout(R2_TIMEOUT_MS) });
+    const response = await this.send(key, bytes, { "content-type": contentType });
 
     if (!response.ok) {
       throw new StorageError(`O armazenamento recusou o arquivo (${response.status}).`);

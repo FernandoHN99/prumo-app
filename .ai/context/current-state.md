@@ -258,6 +258,8 @@ noite: duas áreas novas em Finanças, também só de `voce@exemplo.com`
   extras e responde sempre cliente público, `offline_access` sem efeito na permissão e `securitySchemes` por ferramenta.
   A revisão 2026-07-28 do protocolo não é implementada: o cabeçalho dela recebe `400` e o cliente volta ao `initialize`.
   O painel passa a "Conexões com assistentes";
+- o MCP guarda fotos de check-in e o PDF da dieta ([spec 146](../specs/146-diet-files-through-mcp.md), 2026-12-22, sem publicação): o
+  arquivo não viaja na chamada; vem do anexo do ChatGPT, de um `PUT /api/mcp/arquivos` com código de 15 minutos ou, sem os dois, da tela;
 - o MCP também calcula a Previdência e a Projeção com o mesmo código das telas, só leitura (`resumo_previdencia` e
   `projecao_patrimonio`, [spec 127](../specs/127-mcp-pension-and-projection.md); no ar desde 2026-12-08);
 - o Claude lê os dados do app por um MCP ([spec 109](../specs/109-mcp-read-only.md)) e, com a permissão `escrita`

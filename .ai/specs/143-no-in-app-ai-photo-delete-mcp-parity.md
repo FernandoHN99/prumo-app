@@ -73,7 +73,7 @@ O código saiu, mas a estrutura vale e está no histórico do Git (último commi
 
 ## Fora do escopo
 
-- Enviar fotos e PDFs pelo MCP (arquivos continuam só pela tela, por desenho).
+- Enviar fotos e PDFs pelo MCP (arquivos só pela tela, por desenho). Na Dieta, mudou na [spec 146](146-diet-files-through-mcp.md).
 - Apagar a tabela `document_extractions` e as variáveis da Vercel.
 
 ## Verificação

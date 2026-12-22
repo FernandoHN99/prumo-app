@@ -415,6 +415,8 @@ export type McpPrincipal = {
   clientId: string;
   clientName: string;
   scope: string;
+  /** O endereço do app no pedido. */
+  origin?: string;
 };
 
 const LAST_USED_GRANULARITY_MS = 60 * 1000;
@@ -457,7 +459,18 @@ export async function authenticateBearer(authorization: string | null, origin: s
     clientId: connection.clientId,
     clientName: connection.client.name,
     scope: connection.scope,
+    origin,
   };
+}
+
+/** A conexão ainda vale e pode gravar? Para o envio de arquivo, que chega depois, sem o token (spec 146). */
+export async function connectionCanWrite(connectionId: string, userId: string): Promise<boolean> {
+  const connection = await database().mcpConnection.findFirst({
+    where: { id: connectionId, userId, revokedAt: null, refreshExpiresAt: { gt: new Date() } },
+    select: { scope: true },
+  });
+
+  return connection !== null && scopeAllows(connection.scope, WRITE_SCOPE);
 }
 
 // --- Gerência (Configuração) ------------------------------------------------------

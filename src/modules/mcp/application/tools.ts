@@ -320,7 +320,7 @@ function registryFor(prisma: PrismaClient) {
 }
 
 /** Contexto de uma chamada: o cliente do usuário e as tabelas das áreas que ele tem agora. */
-export async function createToolContext(userId: string): Promise<Context> {
+export async function createToolContext({ userId, connectionId, origin }: Pick<Context, "userId" | "connectionId" | "origin">): Promise<Context> {
   const base = getPrismaClient();
 
   if (!base) {
@@ -333,6 +333,8 @@ export async function createToolContext(userId: string): Promise<Context> {
 
   return {
     userId,
+    connectionId,
+    origin,
     db,
     tables: tablesForModules(registryFor(base), access.modules),
     quoteSymbols: () => (symbols ??= quoteSymbolsOf(db)),

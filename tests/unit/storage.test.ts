@@ -40,6 +40,9 @@ test("disco: grava, lê, sobrescreve e apaga, e arquivo que não existe é nulo"
     await storage.delete("users/u1/a.pdf");
     assert.equal(text(await storage.get("users/u1/a.pdf")), null);
 
+    assert.equal(await storage.create("users/u1/novo.pdf", bytes("um")), true);
+    assert.equal(await storage.create("users/u1/novo.pdf", bytes("dois")), false);
+    assert.deepEqual(await storage.get("users/u1/novo.pdf"), bytes("um"));
     await assert.rejects(storage.put("../fora.pdf", bytes("x")), StorageError);
     await assert.rejects(storage.get("users/../../fora.pdf"), StorageError);
   } finally {

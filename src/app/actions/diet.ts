@@ -13,6 +13,7 @@ import {
   deletePhoto,
   deletePlan,
   DietEditError,
+  removePlanFile,
   saveAdjustment,
   saveCheckIn,
   saveEvent,
@@ -21,6 +22,7 @@ import {
   savePlan,
   updatePhotoFields,
 } from "@/modules/diet/application/diet-editing";
+import { deleteFood, listFoods, type DietFoodView } from "@/modules/diet/application/diet-foods";
 import {
   adjustmentSchema,
   checkInSchema,
@@ -82,6 +84,28 @@ export const deletePlanAction = action(deleteSchema, "Dieta não encontrada.", a
   await deletePlan(id);
   return "Dieta apagada.";
 });
+
+export const removePlanFileAction = action(deleteSchema, "Dieta não encontrada.", async ({ id }) => {
+  await removePlanFile(id);
+  return "PDF removido.";
+});
+
+export const deleteFoodAction = action(deleteSchema, "Alimento não encontrado.", async ({ id }) => {
+  await deleteFood(id);
+  return "Alimento apagado.";
+});
+
+/** O cadastro de alimentos, lido só quando o usuário abre a lista; nulo se não deu para ler. */
+export async function listFoodsAction(): Promise<DietFoodView[] | null> {
+  await requireSessionUser();
+
+  try {
+    return await listFoods();
+  } catch (error) {
+    unstable_rethrow(error);
+    return null;
+  }
+}
 
 export const saveCheckInAction = action(checkInSchema, "Revise a data, o peso (20 a 400 kg) e a nota de adesão (0 a 10).", async (input) => {
   const { created } = await saveCheckIn(input);

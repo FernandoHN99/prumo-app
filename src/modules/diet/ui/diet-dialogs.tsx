@@ -5,7 +5,7 @@ import { CalendarPlusIcon, CameraIcon, FilePdfIcon, PlusIcon, TrashIcon, XIcon }
 import { useRouter } from "next/navigation";
 import { useCallback, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 
-import { deleteCheckInAction, saveCheckInAction, saveEventAction, saveItemMacrosAction, savePlanAction, type DietActionResult } from "@/app/actions/diet";
+import { deleteCheckInAction, removePlanFileAction, saveCheckInAction, saveEventAction, saveItemMacrosAction, savePlanAction, type DietActionResult } from "@/app/actions/diet";
 import { headerButton } from "@/components/product/page-controls";
 import { DatePicker } from "@/components/ui/date-picker";
 import { field } from "@/components/ui/field";
@@ -129,7 +129,7 @@ export function DietActions({ today }: { today: string }) {
 
 // ---------------------------------------------------------------------------------------------------- fotos
 
-const POSES = ["FRONT", "LEFT", "BACK", "RIGHT"] as const;
+export const POSES = ["FRONT", "LEFT", "BACK", "RIGHT"] as const;
 const MAX_SIDE = 2560;
 
 async function shrinkPhoto(file: File): Promise<Blob> {
@@ -167,8 +167,32 @@ async function postJson(url: string, body: unknown): Promise<DietActionResult> {
   }
 }
 
-export async function uploadPhoto(photo: { id: string; checkInId: string | null; takenOn: string; pose: string; fasted: boolean | null }, file: File) {
+export async function uploadPhoto(photo: { id: string; checkInId: string | null; takenOn: string; pose: string; fasted: boolean | null; notes?: string | null }, file: File) {
   return postJson("/api/dieta/fotos", { photo, data: await toBase64(await shrinkPhoto(file)) });
+}
+
+export type ChosenPhotos = Partial<Record<(typeof POSES)[number], File>>;
+
+/** As quatro poses, uma foto em cada. `saved` marca as que o check-in já tem: escolher outra troca o arquivo. */
+export function PosePicker({ photos, saved = [], onPick }: { photos: ChosenPhotos; saved?: readonly string[]; onPick: (pose: (typeof POSES)[number], file: File | undefined) => void }) {
+  return (
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      {POSES.map((pose) => (
+        <label
+          key={pose}
+          className={cn(
+            "flex h-20 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed text-center text-[length:var(--fs-11)] focus-within:ring-2 focus-within:ring-ring/50",
+            photos[pose] ? "border-primary/50 text-primary" : "border-border text-muted-foreground",
+          )}
+        >
+          <CameraIcon aria-hidden="true" size={18} weight="duotone" />
+          {photos[pose] ? "Escolhida" : POSE_LABELS[pose]}
+          {saved.includes(pose) && !photos[pose] ? <span className="text-[length:var(--fs-10)]">trocar</span> : null}
+          <input type="file" accept="image/*" className="sr-only" aria-label={`${saved.includes(pose) ? "Trocar a foto" : "Foto"}: ${POSE_LABELS[pose]}`} onChange={(event) => onPick(pose, event.target.files?.[0])} />
+        </label>
+      ))}
+    </div>
+  );
 }
 
 export async function uploadPlanFile(planId: string, file: File) {
@@ -213,7 +237,7 @@ export function CheckInForm({ today, initial, onClose, onDone }: { today: string
   const [performance, setPerformance] = useState(initial?.training ?? "");
   const [extra, setExtra] = useState(initial?.extra ?? "");
   const [fasted, setFasted] = useState(true);
-  const [photos, setPhotos] = useState<Partial<Record<(typeof POSES)[number], File>>>({});
+  const [photos, setPhotos] = useState<ChosenPhotos>({});
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
 
@@ -324,15 +348,7 @@ export function CheckInForm({ today, initial, onClose, onDone }: { today: string
         {initial ? null : (
         <fieldset className="rounded-xl border border-border/70 p-3">
           <legend className="px-1 text-[length:var(--fs-10)] tracking-[0.08em] text-muted-foreground uppercase">Fotos</legend>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {POSES.map((pose) => (
-              <label key={pose} className={cn("flex h-20 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed text-center text-[length:var(--fs-11)]", photos[pose] ? "border-primary/50 text-primary" : "border-border text-muted-foreground")}>
-                <CameraIcon aria-hidden="true" size={18} weight="duotone" />
-                {photos[pose] ? "Escolhida" : POSE_LABELS[pose]}
-                <input type="file" accept="image/*" className="sr-only" aria-label={`Foto: ${POSE_LABELS[pose]}`} onChange={(event) => setPhotos((current) => ({ ...current, [pose]: event.target.files?.[0] }))} />
-              </label>
-            ))}
-          </div>
+          <PosePicker photos={photos} onPick={(pose, file) => setPhotos((current) => ({ ...current, [pose]: file }))} />
           <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
             <input type="checkbox" checked={fasted} onChange={(event) => setFasted(event.target.checked)} />
             Fotos em jejum
@@ -407,6 +423,7 @@ export function PlanForm({ today, initial, onClose, onDone }: { today: string; i
   const [freeMealRule, setFreeMealRule] = useState(saved?.freeMealRule ?? "");
   const [next, setNext] = useState(saved?.nextCheckInOn ?? "");
   const [pdf, setPdf] = useState<File | null>(null);
+  const [removePdf, setRemovePdf] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
 
@@ -420,6 +437,13 @@ export function PlanForm({ today, initial, onClose, onDone }: { today: string; i
         const upload = await uploadPlanFile(id, pdf);
         if (!upload.ok) {
           onDone({ ok: false, message: `Dieta salva, mas o PDF não subiu: ${upload.message}` });
+          onClose();
+          return;
+        }
+      } else if (removePdf) {
+        const removal = await removePlanFileAction({ id });
+        if (!removal.ok) {
+          onDone({ ok: false, message: `Dieta salva, mas o PDF não foi removido: ${removal.message}` });
           onClose();
           return;
         }
@@ -483,9 +507,15 @@ export function PlanForm({ today, initial, onClose, onDone }: { today: string; i
         </fieldset>
         <label className={cn("flex h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed text-sm", pdf ? "border-primary/50 text-primary" : "border-border text-muted-foreground")}>
           <FilePdfIcon aria-hidden="true" size={18} weight="duotone" />
-          {pdf ? pdf.name : "Anexar o PDF da dieta"}
+          {pdf ? pdf.name : saved?.hasFile ? "Trocar o PDF da dieta" : "Anexar o PDF da dieta"}
           <input type="file" accept="application/pdf" className="sr-only" aria-label="PDF da dieta" onChange={(event) => setPdf(event.target.files?.[0] ?? null)} />
         </label>
+        {saved?.hasFile && !pdf ? (
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            <input type="checkbox" checked={removePdf} onChange={(event) => setRemovePdf(event.target.checked)} data-testid="diet-plan-remove-pdf" />
+            Remover o PDF ao salvar (não dá para desfazer; as refeições ficam)
+          </label>
+        ) : null}
         <p className="text-[length:var(--fs-11)] text-muted-foreground">
           {saved ? "As refeições e os macros não mudam aqui." : `Depois de salvar, peça ao assistente pelo MCP: "leia o PDF da dieta ${label || "nova"} e cadastre as refeições com os macros".`}
         </p>

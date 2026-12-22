@@ -89,6 +89,22 @@ test("check-in com foto, evento, dieta e ajuste: criar, corrigir e apagar pelas 
   // O fim do período mostra as fotos do check-in seguinte; a do começo, que era a deste, sumiu.
   await expect(page.getByRole("button", { name: /^Ampliar Frente, 15 jan 2020/ })).toHaveCount(0);
 
+  // Fotos num check-in já salvo (spec 146): enviar de novo a de frente e depois trocar o arquivo dela.
+  await page.getByTestId("diet-checkin-photos").click();
+  const photosDialog = page.getByTestId("diet-checkin-photos-dialog");
+  await photosDialog.getByLabel("Foto: Frente").setInputFiles({ name: "frente.png", mimeType: "image/png", buffer: png });
+  await photosDialog.getByTestId("diet-dialog-save").click();
+  await expect(photosDialog).toBeHidden({ timeout: 30_000 });
+  const front = page.getByRole("button", { name: /^Ampliar Frente, 15 jan 2020/ }).locator("img");
+  await expect(front).toBeVisible();
+  const firstSource = await front.getAttribute("src");
+  await page.getByTestId("diet-checkin-photos").click();
+  await photosDialog.getByLabel("Trocar a foto: Frente").setInputFiles({ name: "frente.png", mimeType: "image/png", buffer: png });
+  await photosDialog.getByTestId("diet-dialog-save").click();
+  await expect(photosDialog).toBeHidden({ timeout: 30_000 });
+  await expect(front).not.toHaveAttribute("src", firstSource!);
+  await expect(front).toHaveCount(1);
+
   // Check-in: corrigir o peso, que a tela mostra de volta.
   await page.getByTestId("diet-edit-checkin").click();
   const edit = page.getByTestId("diet-edit-checkin-dialog");
@@ -143,6 +159,19 @@ test("check-in com foto, evento, dieta e ajuste: criar, corrigir e apagar pelas 
   await planEdit.getByTestId("diet-dialog-save").click();
   await expect(planEdit).toBeHidden({ timeout: 20_000 });
   await expect(page.getByRole("button", { name: new RegExp(`^Dieta ${label}B`) })).toBeVisible();
+
+  // PDF: anexar pela edição e depois tirar só ele.
+  const pdfLink = page.getByRole("link", { name: `PDF da dieta ${label}B` });
+  await page.getByTestId("diet-edit-plan").click();
+  await planEdit.getByLabel("PDF da dieta").setInputFiles({ name: "dieta.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 teste") });
+  await planEdit.getByTestId("diet-dialog-save").click();
+  await expect(planEdit).toBeHidden({ timeout: 20_000 });
+  await expect(pdfLink).toBeVisible();
+  await page.getByTestId("diet-edit-plan").click();
+  await planEdit.getByTestId("diet-plan-remove-pdf").check();
+  await planEdit.getByTestId("diet-dialog-save").click();
+  await expect(planEdit).toBeHidden({ timeout: 20_000 });
+  await expect(pdfLink).toHaveCount(0);
 
   await page.getByTestId("diet-delete-plan").click();
   await page.getByTestId("diet-delete-plan-dialog").getByTestId("diet-dialog-save").click();

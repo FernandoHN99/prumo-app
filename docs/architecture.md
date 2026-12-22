@@ -269,7 +269,7 @@ mais depende dela.
 | CLT × PJ | nada no servidor (tabelas de 2026 no código; rascunho no navegador) | nada | `CLT_PJ` |
 | Calculadora de dieta | nada no servidor (coeficientes no código; rascunho no navegador, por conta) | nada | `DIET_CALCULATOR` |
 | Configuração | todas as áreas da conta, para o backup; conexões do MCP | restauração de backup, conexões do MCP e o botão Sair | cada área conforme a concessão |
-| MCP (`/api/mcp`) | Investimentos (com a Projeção), Previdência, Gastos familiares, Renda, Saúde e Treinos | as mesmas áreas, menos a Previdência, a Projeção e os Treinos (só leitura), pela mesma camada `application/` das telas | a da área, conferida em cada chamada |
+| MCP (`/api/mcp`) | Investimentos (com a Projeção), Previdência, Gastos familiares, Renda, Saúde, Dieta e Treinos | as mesmas áreas, menos a Previdência, a Projeção e os Treinos (só leitura), pela mesma camada `application/` das telas | a da área, conferida em cada chamada |
 | Job de cotações (Neon) | os símbolos de todas as carteiras, Banco Central | cotações, CDI, Selic e a reprecificação do mês corrente de cada usuário | fora do app |
 
 Fios que ligam as telas:

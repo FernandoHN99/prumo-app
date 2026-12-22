@@ -1,0 +1,68 @@
+# 146. Dieta: fotos e PDFs pelo MCP, e o que faltava nas telas
+
+Estado: implementada na `dev` local em 2026-12-22, sem publicação. Aguarda, depois de publicada, o teste com o ChatGPT e o Claude reais.
+
+Origem: um chatbot fez o check-in do usuário pelo MCP e avisou que não conseguia enviar as fotos. Pedido (2026-12-22): revisar as ferramentas da Dieta; tudo o
+que dá para fazer à mão deve dar para fazer pelo MCP. Substitui o "fora do escopo" da [143](143-no-in-app-ai-photo-delete-mcp-parity.md) para a Dieta.
+
+## O que faltava
+
+| Ação | Tela antes | MCP antes | Agora |
+|---|---|---|---|
+| Enviar foto num check-in já salvo | não | não | os dois |
+| Trocar o arquivo de uma foto | não | não | os dois |
+| Guardar ou trocar o PDF da dieta | sim | não | os dois |
+| Remover só o PDF | não | não | os dois |
+| Ver e apagar alimento do cadastro | não | só ver | os dois |
+
+Cadastrar e corrigir alimento continua só pelo MCP: os valores vêm da fonte que o assistente consulta. O assistente não vê as fotos guardadas, só os dados
+delas (privacidade).
+
+## Decisões
+
+- **O arquivo não viaja dentro da chamada.** O MCP é JSON, e o assistente teria que escrever a imagem em base64. `enviar_foto_dieta` e `enviar_pdf_dieta` têm
+  três caminhos, nesta ordem:
+  1. **Anexo do ChatGPT**: `_meta["openai/fileParams"] = ["arquivo"]`; o ChatGPT troca o anexo por um endereço temporário e o servidor baixa.
+  2. **Envio direto**: sem `arquivo`, nada é gravado e a resposta traz `PUT /api/mcp/arquivos` com um código de 15 minutos, para quem executa código com rede.
+  3. **Tela**: a mesma resposta traz o link do check-in, onde "Adicionar fotos" recebe as imagens.
+- Limites: 15 MB (foto) e 10 MB (PDF) pelo anexo, como na tela; 4 MB no envio direto, porque a Vercel corta o corpo perto de 4,5 MB.
+- Uma foto por pose em cada check-in: a segunda é recusada com o id da que existe, para trocar. "Outra" não tem limite.
+- Alimento em uso não se apaga; a recusa diz em quais dietas ele está.
+- O endereço da imagem leva `?v=` com a última alteração: sem isso, o navegador mostraria a foto antiga depois da troca.
+
+## Segurança
+
+- O código é um HMAC com `BETTER_AUTH_SECRET` e propósito próprio. Amarra a conexão, o usuário e o alvo exato (a foto com os dados dela, ou a dieta), vai só no
+  cabeçalho e não tem estado: dentro do prazo, repetir grava por cima do mesmo registro.
+- No envio se conferem de novo a conexão (não revogada, com escrita), a área e o dono. Nada do corpo é lido antes de o código valer.
+- O endereço do anexo é argumento, logo não confiável: só `https` em `*.oaiusercontent.com`, sem porta, credencial nem redirecionamento, com 25 s e tamanho
+  contado enquanto baixa. Host recusado aparece no log só pelo nome, para ajustar a lista se a OpenAI mudar de domínio.
+- **Revogação no meio do envio:** a conexão é conferida de novo depois de o arquivo chegar, nos dois caminhos.
+- **Pedidos ao mesmo tempo:** o primeiro arquivo de um registro usa o caminho padrão do id (um backup sem arquivos o reencontra por ele; a reserva é uma gravação condicional,
+  `create`) e, havendo algo lá, o envio usa um caminho só dele. O registro só passa a apontar para o arquivo novo se ainda apontava para o que o pedido leu; quem perde apaga só o que gravou. Trocar uma
+  foto apagada nesse meio-tempo é recusado, em vez de recriá-la, e a troca só muda os campos enviados.
+- **Remover o PDF em duas etapas:** o código de confirmação vale só para o PDF que o resumo mostrou (`confirmationState`).
+- O tipo é conferido pelos bytes, pelo mesmo caso de uso da tela. O armazenamento segue privado: ninguém recebe endereço do R2.
+
+## Limites conhecidos
+
+- A OpenAI não documenta o host nem a duração do endereço do anexo, e há relato de o aplicativo de celular mandar um texto no lugar dele; nesse caso valem os
+  caminhos 2 e 3.
+- O Claude (claude.ai) não tem forma documentada de passar um anexo a um MCP, e a rede do ambiente de código dele é restrita: o caminho 2 depende de o domínio do
+  Prumo estar liberado. Sem isso, sobra o link da tela.
+- A conexão revogada nos segundos em que o arquivo já está indo para o R2 ainda conclui aquele envio.
+- Se o R2 falhar ao apagar, o registro já saiu e o arquivo privado fica órfão, como em todo apagar da Dieta hoje. Uma fila de exclusão resolveria todos.
+
+## Verificação
+
+- Automática: tipos, ESLint e 520 testes de unidade; integração em schema próprio: `mcp-diet-files` (novo, 12 cenários: os dois caminhos, troca, pose repetida,
+  outra pessoa, só leitura, área desligada, revogação antes e durante o envio, corridas de foto e de PDF, PDF e alimento apagados), `diet`, `mcp-write-diet` e
+  `diet-backup`; no `teste`: `mcp-write` (o total de ferramentas de leitura estava desatualizado desde os Treinos: 11), `mcp` e `mcp-write-health`.
+- Interface: `diet-manage.spec.ts` no computador e no celular, com foto adicionada e trocada num check-in salvo e PDF anexado e removido. Rode um aparelho por vez:
+  os dois usam a mesma conta e as mesmas datas.
+- HTTP real no servidor local: ferramenta, `PUT` com o código, foto na tela; sem código, 401.
+- Revisão independente do Codex (segurança), 1ª volta: seis achados; os de corrida entre banco e armazenamento, revogação durante o envio, troca que recriava foto e
+  confirmação do PDF foram corrigidos com teste; o do tamanho do código não ocorria (a observação vai até 500 caracteres), mas ganhou folga e teste.
+- 2ª volta do Codex: cinco achados. Corrigidos com teste: primeiros envios simultâneos no mesmo caminho, remoção presa ao PDF confirmado e troca que desfazia
+  edições. Os outros dois ficaram como limites conhecidos, acima. As últimas correções têm teste, sem terceira volta.
+- **Não verificado:** o ChatGPT e o Claude reais, que só alcançam o app publicado. Depois de publicar, reconecte ou atualize as ferramentas do conector.

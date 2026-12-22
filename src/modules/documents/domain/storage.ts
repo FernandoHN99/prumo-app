@@ -13,6 +13,8 @@ export class StorageError extends Error {
 export interface FileStorage {
   readonly kind: "disk" | "r2";
   put(key: string, bytes: Uint8Array, contentType: string): Promise<void>;
+  /** Grava só se o caminho está livre, sem intervalo entre conferir e gravar; falso se já havia arquivo. */
+  create(key: string, bytes: Uint8Array, contentType: string): Promise<boolean>;
   /** Nulo se o arquivo não existe. */
   get(key: string): Promise<Uint8Array | null>;
   /** O tamanho em bytes, sem baixar o arquivo; nulo se ele não existe. */

@@ -37,7 +37,7 @@ const WRITE_RULES = [
   "Gastos familiares (exige a concessão da área): a competência é o mês 'AAAA-MM'; o valor é sempre positivo e o tipo diz quem deve (RECEIVABLE: a pessoa deve ao usuário; PAYABLE: o usuário deve à pessoa). Ao criar um lançamento gere um UUID novo em requestId para cada pedido do usuário; se a conexão falhar, reenvie o MESMO requestId e nada duplica.",
   "Renda e horas extras (exigem a concessão da área): o mês de Renda é único por competência 'AAAA-MM'; para corrigir um mês já lançado use o id dele e reenvie a lista inteira de holerites e de entradas (o que não vier é removido). As horas pagas só entram de meses de trabalho já declarados em salvar_hora_extra. Ao lançar mês ou declarar horas gere um UUID novo em requestId para cada pedido do usuário; se a conexão falhar, reenvie o MESMO requestId. O holerite linha a linha fica em income_statements e income_statement_lines: se o usuário mandar o PDF na conversa, transcreva-o com salvar_holerite_detalhado (num mês já lançado), sem nome, CPF ou conta. O arquivo PDF em si não é anexado nem lido por aqui.",
   "Saúde (exige a área ligada): registrar_doses grava até 200 doses por chamada, cada uma com um requestId novo (reenvie o mesmo se a conexão falhar); takenAt em hora de São Paulo ('AAAA-MM-DDTHH:mm') ou com fuso; sem amount vale a dose padrão do remédio. Nunca invente datas, horas ou motivos: pergunte ao usuário.",
-  "Dieta (exige a área ligada): para criar, gere um UUID novo em requestId (reenvie o mesmo se a conexão falhar); para alterar, envie o id e só os campos que mudam. Ao receber o PDF de uma dieta, cadastre com salvar_dieta e já preencha as calorias e os macros de cada alimento, com a fonte (a ordem das fontes está na descrição da ferramenta). Fotos e o arquivo PDF se enviam pela tela.",
+  "Dieta (exige a área ligada): para criar, gere um UUID novo em requestId (reenvie o mesmo se a conexão falhar); para alterar, envie o id e só os campos que mudam. Ao receber o PDF de uma dieta, cadastre com salvar_dieta e já preencha as calorias e os macros de cada alimento, com a fonte (a ordem das fontes está na descrição da ferramenta). Se o usuário mandar as fotos do check-in, guarde-as com enviar_foto_dieta (uma por chamada, depois de salvar_checkin), e o arquivo PDF da dieta com enviar_pdf_dieta. As duas aceitam o anexo da conversa ou, sem ele, devolvem como enviar e o link da tela.",
   "Cada gravação devolve 'mudancas' com o antes e o depois. Não existe desfazer pelo MCP: para reverter, aplique a operação inversa (por exemplo, apagar o aporte lançado por engano). Se uma chamada de escrita falhar por conexão, confira com consultar_tabela se ela já foi feita antes de repetir.",
 ];
 
@@ -93,7 +93,7 @@ function toolsList(scope: string) {
         openWorldHint: false,
       },
       securitySchemes,
-      _meta: { securitySchemes },
+      _meta: { securitySchemes, ...(tool.fileParams ? { "openai/fileParams": tool.fileParams } : {}) },
     };
   });
 }
@@ -176,10 +176,13 @@ async function callTool(tool: ToolDefinition, rawArguments: unknown, principal: 
       return textResult(`Argumentos inválidos: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "(raiz)"}: ${issue.message}`).join("; ")}`, true);
     }
 
-    const context = await createToolContext(principal.userId);
+    const context = await createToolContext({ userId: principal.userId, connectionId: principal.connectionId, origin: principal.origin ?? "" });
+
+    let state: string | null = null;
 
     if (writes && needsConfirmation(tool, parsed.data)) {
-      const confirmation = { userId: principal.userId, tool: tool.name, args: parsed.data };
+      state = (await tool.confirmationState?.(parsed.data as never, context)) ?? null;
+      const confirmation = { userId: principal.userId, tool: tool.name, args: state === null ? parsed.data : { ...(parsed.data as object), __estado: state } };
       const supplied = (parsed.data as { confirmacao?: string }).confirmacao;
 
       if (!supplied) {
@@ -206,13 +209,13 @@ async function callTool(tool: ToolDefinition, rawArguments: unknown, principal: 
       if (!readConfirmationCode(supplied, confirmation, process.env.BETTER_AUTH_SECRET)) {
         log({ erro: "confirmacao" });
         return textResult(
-          "Código de confirmação inválido, vencido ou de outros argumentos. Chame a ferramenta sem 'confirmacao' para receber um resumo e um código novo.",
+          "Código de confirmação inválido, vencido, de outros argumentos ou de algo que mudou desde o resumo. Chame a ferramenta sem 'confirmacao' para receber um resumo e um código novo.",
           true,
         );
       }
     }
 
-    const output = await tool.run(parsed.data as never, context);
+    const output = await tool.run(parsed.data as never, context, state);
     log({ tabela: output.table, linhas: output.rows, ...(writes ? { etapa: "execucao" } : {}) });
     return textResult(fit(output.payload));
   } catch (error) {
