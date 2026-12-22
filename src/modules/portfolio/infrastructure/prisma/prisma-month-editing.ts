@@ -10,7 +10,6 @@ import { lockMonths } from "@/modules/portfolio/application/month-lock";
 import type {
   AllocationRow,
   CatalogRepository,
-  ClonablePosition,
   CreatedEntities,
   EditableMonthsRepository,
   EditablePositionsRepository,
@@ -170,24 +169,6 @@ export class PrismaEditablePositionsRepository implements EditablePositionsRepos
 
   async setExchangeRate(monthId: string, rate: Prisma.Decimal) {
     await this.db.position.updateMany({ where: { portfolioMonthId: monthId, exchangeRateBrl: { not: null } }, data: { exchangeRateBrl: rate } });
-  }
-
-  clonable(monthId: string): Promise<ClonablePosition[]> {
-    // Posições zeradas, como um título liquidado (spec 059), ficam no mês.
-    return this.db.position.findMany({
-      where: { portfolioMonthId: monthId, quantity: { gt: 0 } },
-      select: {
-        accountId: true,
-        assetId: true,
-        quantity: true,
-        unitPriceBrl: true,
-        exchangeRateBrl: true,
-        totalBrl: true,
-        strategy: true,
-        asset: { select: { quoteSymbol: true, autoIncome: true } },
-        allocations: { select: { assetClass: true, subclass: true, duration: true, weight: true, ratePercent: true } },
-      },
-    });
   }
 
   async createTransaction({ positionId, ...transaction }: NewTransaction) {

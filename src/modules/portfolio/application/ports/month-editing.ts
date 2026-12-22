@@ -56,18 +56,6 @@ export type PositionForEdit = {
   allocations: { assetClass: string; subclass: string; duration: string }[];
 };
 
-export type ClonablePosition = {
-  accountId: string;
-  assetId: string;
-  quantity: Decimal;
-  unitPriceBrl: Decimal | null;
-  exchangeRateBrl: Decimal | null;
-  totalBrl: Decimal;
-  strategy: string | null;
-  asset: { quoteSymbol: string | null; autoIncome: boolean };
-  allocations: AllocationRow[];
-};
-
 export type NewPosition = {
   monthId: string;
   accountId: string;
@@ -105,8 +93,6 @@ export interface EditablePositionsRepository {
   reprice(positionId: string, unitPriceBrl: Decimal, totalBrl: Decimal): Promise<void>;
   /** Câmbio das posições em dólar do mês. */
   setExchangeRate(monthId: string, rate: Decimal): Promise<void>;
-  /** Posições com quantidade da competência, para a clonagem. */
-  clonable(monthId: string): Promise<ClonablePosition[]>;
   createTransaction(transaction: NewTransaction): Promise<void>;
   countTransactionsWithNotePrefix(positionId: string, prefix: string): Promise<number>;
   /** Rendimentos registrados que não vieram do cálculo automático. */

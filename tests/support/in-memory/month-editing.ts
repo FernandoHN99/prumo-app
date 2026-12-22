@@ -240,20 +240,6 @@ export class InMemoryMonthEditUnitOfWork implements UnitOfWork<MonthEditReposito
             position.exchangeRateBrl = rate;
           }
         },
-        clonable: async (monthId) =>
-          store.positions
-            .filter((position) => position.monthId === monthId && position.quantity.greaterThan(0))
-            .map((position) => ({
-              accountId: position.accountId,
-              assetId: position.assetId,
-              quantity: position.quantity,
-              unitPriceBrl: position.unitPriceBrl,
-              exchangeRateBrl: position.exchangeRateBrl,
-              totalBrl: position.totalBrl,
-              strategy: position.strategy,
-              asset: { quoteSymbol: store.assets.find((asset) => asset.id === position.assetId)?.quoteSymbol ?? null, autoIncome: false },
-              allocations: position.allocations,
-            })),
         createTransaction: async (transaction) => {
           store.transactions.push(transaction);
         },
