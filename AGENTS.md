@@ -67,6 +67,8 @@ mexer); o índice e o estado de cada spec, em `.ai/specs/README.md`. Em resumo
   tempo misturavam alterações, e cada um encontrava arquivos que não eram seus. Toda tarefa que edita arquivos começa com
   `git worktree add ../wt-<tarefa> -b <tarefa> dev` e edita, testa e commita só lá; a pasta principal só recebe o `git merge` da
   tarefa ([Branches](docs/git-workflow.md#branches)). Alterações não commitadas que já estiverem nela são de outro chat: preserve-as.
+- Publicação é um PR por tarefa, aberto pela IA depois do "pode publicar" do usuário; ela também faz o merge e o
+  pós-deploy ([regra](docs/git-workflow.md#publicação-um-pr-por-tarefa)).
 - Mudança de modelo de dados segue [docs/backup-format.md](docs/backup-format.md).
 - Depois de cada deploy novo, se o usuário não relatou problema, o agente cria um snapshot novo do Neon, trocando o
   anterior ([regra e snapshot atual em Produção](.ai/context/production.md)).

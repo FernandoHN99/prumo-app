@@ -203,6 +203,8 @@ que o usuário veja e teste, ele valida no worktree da tarefa, antes do merge na
    envie a `dev` (`git push origin dev`, sem perguntar)
    e remova o worktree e a branch ([Branches](../../../docs/git-workflow.md#branches)).
    Com problema: corrija no worktree; o servidor recarrega sozinho.
+6. Publicação, só com o "pode publicar" do usuário: um PR por tarefa, com merge e
+   pós-deploy por sua conta ([Publicação](../../../docs/git-workflow.md#publicação-um-pr-por-tarefa)).
 
 Entregue com: mudanças e arquivos principais; verificações e resultados; as
 voltas de revisão e o que cada uma achou (uma linha por volta); revisão

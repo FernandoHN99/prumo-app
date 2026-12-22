@@ -72,7 +72,8 @@ Desde 2026-10-05 ([spec 072](../.ai/specs/072-dev-branch-and-local-tools.md)):
   Vercel não publica essa branch (`vercel.json`), porque o Preview usaria o banco
   da produção;
 - `main`: a produção. Cada push publica o app e aplica as migrações. Ela recebe
-  a `dev` por merge, quando o usuário aprovar a publicação.
+  a `dev` por PR, um por tarefa, quando o usuário aprovar a publicação
+  ([Publicação](#publicação-um-pr-por-tarefa)).
 
 As duas branches têm o mesmo código, e o app é igual na `dev` e na produção: não há
 ferramenta só de desenvolvimento na interface (o botão "Atualizar cotações (dev)" saiu
@@ -111,3 +112,37 @@ git worktree add ../wt-<tarefa> -b <tarefa> dev
   e2e que grava, confirme que nenhum outro chat o está usando. Os servidores de
   desenvolvimento precisam de porta própria em cada worktree.
 
+## Publicação: um PR por tarefa
+
+Decisão do usuário em 2026-12-22. Quem abre o PR, faz o merge e cuida do pós-deploy é a IA que
+publica a tarefa. Não há automação por horário nem merge automático no GitHub: um robô não
+sabe se a tarefa pede snapshot, variável nova ou republicação do job de cotações.
+
+1. **Autorização.** O usuário testa a tarefa na `dev` e diz que pode publicar. Isso vale para o ciclo
+   inteiro daquela tarefa (PR, merge e os passos listados no PR), e só para ela. Passo destrutivo ou
+   não previsto no que foi apresentado pede nova pergunta.
+2. **Ponto da `dev`.** O PR sai de uma branch criada no commit em que a tarefa terminou na `dev`, não da
+   `dev` inteira, para o que entrar depois ficar no PR seguinte:
+
+   ```bash
+   git fetch origin
+   git log --oneline origin/main..<commit>   # só os commits da tarefa
+   git push origin <commit>:refs/heads/publicar-<tarefa>
+   gh pr create --base main --head publicar-<tarefa>
+   ```
+
+3. **Ordem.** As tarefas são publicadas na ordem em que entraram na `dev`: publicar a segunda antes da
+   primeira leva as duas. Se o `git log` acima mostrar commit de outra tarefa, pare e apresente ao
+   usuário. Publique logo depois do teste, sem acumular; tarefa que ainda não pode ir ao ar fica no
+   próprio worktree, fora da `dev`.
+4. **Descrição do PR.** O que muda, migrações, riscos, verificações feitas, como voltar e duas listas: o
+   que fazer **antes** do merge (snapshot, variáveis) e **depois** do deploy (job de cotações, conferências).
+   O repositório é público: sem dados pessoais, IDs da infraestrutura nem valores reais
+   ([Privacidade](privacidade.md)).
+5. **Merge.** Com os passos de antes feitos e as verificações do PR aprovadas, a IA faz o merge com commit de
+   merge (`gh pr merge --merge --delete-branch`), nunca squash nem rebase, que separariam o histórico das
+   duas branches. Se nenhuma verificação rodar no GitHub, rode-as localmente e registre isso no PR.
+6. **Depois do deploy.** Confira o deploy, as migrações, `/api/health` e os erros, e execute a lista de
+   depois. Só então a tarefa conta como publicada: atualize o estado da spec e o registro privado de
+   produção. O snapshot segue a [regra da produção](../.ai/context/production.md#registro-privado). Se algo
+   falhar, avise o usuário e proponha a volta.
