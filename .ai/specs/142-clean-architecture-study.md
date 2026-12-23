@@ -1,8 +1,7 @@
 # 142 — Estudo: arquitetura em camadas, portas para dependências externas e regras fora do banco
 
 Estado: **aprovado em 2026-12-16** como o padrão de todo código novo e das áreas migradas ("a mesma implementação para
-tudo"). F0 e F1 implementadas na `dev` local (com a [spec 141](141-automatic-month-close.md)); F3 preparada (workflow),
-falta o usuário cadastrar os segredos no GitHub e publicar. Convenções em
+tudo"). No ar: F0 a F5 desde 2026-12-16 (com a [spec 141](141-automatic-month-close.md)) e F7 desde 2026-12-22. Convenções em
 [Padrão de camadas](../../docs/architecture.md#padrão-de-camadas-spec-142-desde-2026-12-16).
 Origem: pedido do usuário em 2026-12-16: trazer para o Prumo o padrão do repositório dele
 `FernandoHN99/node-nest-forum-api` (classes, SOLID, Clean Architecture, interfaces para toda dependência externa),

@@ -1,7 +1,7 @@
 # 146. Dieta: fotos e PDFs pelo MCP, e o que faltava nas telas
 
-Estado: no ar desde 2026-12-22. Com o Claude real, fotos e PDF entram pelo envio direto (2026-12-23), com o domínio do app liberado na rede dele. Com o ChatGPT real, o
-anexo chegou e foi recusado pelo host; corrigido em 2026-12-23, falta o teste do usuário com um anexo real.
+Estado: no ar desde 2026-12-22 e testada pelo usuário em 2026-12-23 com o Claude (envio direto, com o domínio do app liberado na rede dele) e com o ChatGPT (anexo da
+conversa, depois da correção do host).
 
 Origem: um chatbot fez o check-in do usuário pelo MCP e avisou que não conseguia enviar as fotos. Pedido (2026-12-22): revisar as ferramentas da Dieta; tudo o
 que dá para fazer à mão deve dar para fazer pelo MCP. Substitui o "fora do escopo" da [143](143-no-in-app-ai-photo-delete-mcp-parity.md) para a Dieta.
@@ -51,6 +51,7 @@ delas (privacidade).
 
 ## Limites conhecidos
 
+- **O ChatGPT reduz a foto:** a do teste chegou em WebP com 70 KB; as enviadas antes têm cerca de 650 KB. Para guardar com mais qualidade, use a tela.
 - A OpenAI não documenta os hosts nem a duração do endereço do anexo, e há relato de o aplicativo de celular mandar um texto no lugar dele; nesse caso valem os
   caminhos 2 e 3.
 - O Claude (claude.ai) não tem forma documentada de passar um anexo a um MCP, e a rede do ambiente de código dele é restrita: o caminho 2 depende de o domínio do
@@ -74,5 +75,5 @@ delas (privacidade).
   ainda não dizia o formato); uma com o anexo, recusada pelo host do Azure; e a última sem ele, como a mensagem da recusa manda.
 - **Correção do host:** o teste com o endereço real falhou antes e passou depois; tipos, ESLint, 527 testes de unidade e 38 de integração (`mcp-diet-files`,
   `mcp-income-files` e `mcp`). Revisão independente do Codex (segurança): só o nome do host recusado no log, que é proposital.
-- **Não verificado:** o download de um anexo real do ChatGPT, que só alcança o app publicado. Depois de publicar mudança nas ferramentas, atualize a lista no conector
-  (Refresh) e abra uma conversa nova.
+- **ChatGPT real, 2026-12-23:** depois da correção, uma foto solta entrou no check-in pelo anexo. Não testados: PDF e várias fotos na mesma conversa. Depois de publicar
+  mudança nas ferramentas, atualize a lista no conector (Refresh) e abra uma conversa nova.
