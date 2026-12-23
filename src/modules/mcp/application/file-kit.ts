@@ -15,6 +15,19 @@ const chatFile = z.object({ download_url: z.string().max(8000), file_id: z.strin
 
 export type ChatFile = z.infer<typeof chatFile>;
 
+/** Como o arquivo veio na chamada, para o log: só o formato, nunca o endereço nem o nome. */
+export function attachmentFormat(value: unknown): "ausente" | "texto" | "recebido" | "invalido" {
+  if (value === undefined || value === null) {
+    return "ausente";
+  }
+
+  if (typeof value === "string") {
+    return "texto";
+  }
+
+  return chatFile.safeParse(value).success ? "recebido" : "invalido";
+}
+
 // Alguns clientes mandam só um texto no lugar do anexo: conta como "não veio", e a resposta ensina os outros caminhos.
 export const attachment = (what: string) =>
   chatFile

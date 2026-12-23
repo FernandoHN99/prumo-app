@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
+import { attachmentFormat } from "@/modules/mcp/application/file-kit";
 import { ToolInputError } from "@/modules/mcp/application/tool-kit";
 import { createUploadGrant, readUploadGrant, UPLOAD_GRANT_TTL_MS, type UploadGrant } from "@/modules/mcp/domain/upload-grant";
 import { downloadChatFile, isChatFileUrl } from "@/modules/mcp/infrastructure/chat-file";
@@ -38,6 +39,7 @@ test("uma foto com a observação mais longa cabe no código", () => {
 test("só os arquivos do ChatGPT são baixados", () => {
   assert.ok(isChatFileUrl("https://files.oaiusercontent.com/file-1?sig=x"));
   assert.ok(isChatFileUrl("https://a.b.oaiusercontent.com/x"));
+  assert.ok(isChatFileUrl("https://oaisdmntprbrazilsouth.blob.core.windows.net/files/x/raw?sig=x"), "o armazenamento da OpenAI no Azure");
   for (const address of [
     "http://files.oaiusercontent.com/x",
     "https://files.oaiusercontent.com:8443/x",
@@ -45,6 +47,15 @@ test("só os arquivos do ChatGPT são baixados", () => {
     "https://user:pass@files.oaiusercontent.com/x",
     "https://oaiusercontent.com.evil.test/x",
     "https://eviloaiusercontent.com/x",
+    // Qualquer pessoa registra uma conta do Azure: só valem as regiões que a OpenAI usa.
+    "https://blob.core.windows.net/x",
+    "https://evil.blob.core.windows.net/x",
+    "https://oaisdmntpr.blob.core.windows.net/x",
+    "https://oaisdmntprevil.blob.core.windows.net/x",
+    "https://oaisdmntprbrazilsouthx.blob.core.windows.net/x",
+    "https://x.oaisdmntprbrazilsouth.blob.core.windows.net/x",
+    "https://oaisdmntprbrazilsouth.blob.core.windows.net.evil.test/x",
+    "http://oaisdmntprbrazilsouth.blob.core.windows.net/x",
     "https://127.0.0.1/x",
     "http://169.254.169.254/latest",
     "file:///etc/passwd",
@@ -79,4 +90,13 @@ test("o download recusa redirecionamento, falha e arquivo grande, e devolve os b
   };
   await assert.rejects(downloadChatFile("https://evil.test/x", 100), ToolInputError);
   assert.equal(called, false, "nem chega a pedir");
+});
+
+test("o log diz como o anexo veio, sem o endereço", () => {
+  const file = { download_url: "https://files.oaiusercontent.com/x", file_id: "file_1" };
+  assert.equal(attachmentFormat(undefined), "ausente");
+  assert.equal(attachmentFormat("file_1"), "texto");
+  assert.equal(attachmentFormat({ ...file, mime_type: "image/jpeg" }), "recebido");
+  assert.equal(attachmentFormat({ file_id: "file_1" }), "invalido");
+  assert.equal(attachmentFormat([file]), "invalido");
 });

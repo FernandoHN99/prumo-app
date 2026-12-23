@@ -29,7 +29,8 @@ const client = randomUUID();
 const connections = { [alice]: randomUUID(), [bob]: randomUUID() };
 const CHECK_IN = randomUUID();
 const PLAN = randomUUID();
-const FILE = { download_url: "https://files.oaiusercontent.com/file-1?sig=x", file_id: "file_1" };
+// O host em que o ChatGPT entregou o anexo na produção (2026-12-23).
+const FILE = { download_url: "https://oaisdmntprbrazilsouth.blob.core.windows.net/files/1/raw?sig=x", file_id: "file_1" };
 const png = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"));
 const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
 const pdf = new TextEncoder().encode("%PDF-1.4 teste");

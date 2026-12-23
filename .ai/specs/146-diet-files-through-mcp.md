@@ -1,6 +1,7 @@
 # 146. Dieta: fotos e PDFs pelo MCP, e o que faltava nas telas
 
-Estado: implementada na `dev` local em 2026-12-22, sem publicação. Aguarda, depois de publicada, o teste com o ChatGPT e o Claude reais.
+Estado: no ar desde 2026-12-22. Com o Claude real, fotos e PDF entram pelo envio direto (2026-12-23), com o domínio do app liberado na rede dele. Com o ChatGPT real, o
+anexo chegou e foi recusado pelo host; corrigido em 2026-12-23, falta o teste do usuário com um anexo real.
 
 Origem: um chatbot fez o check-in do usuário pelo MCP e avisou que não conseguia enviar as fotos. Pedido (2026-12-22): revisar as ferramentas da Dieta; tudo o
 que dá para fazer à mão deve dar para fazer pelo MCP. Substitui o "fora do escopo" da [143](143-no-in-app-ai-photo-delete-mcp-parity.md) para a Dieta.
@@ -35,8 +36,12 @@ delas (privacidade).
 - O código é um HMAC com `BETTER_AUTH_SECRET` e propósito próprio. Amarra a conexão, o usuário e o alvo exato (a foto com os dados dela, ou a dieta), vai só no
   cabeçalho e não tem estado: dentro do prazo, repetir grava por cima do mesmo registro.
 - No envio se conferem de novo a conexão (não revogada, com escrita), a área e o dono. Nada do corpo é lido antes de o código valer.
-- O endereço do anexo é argumento, logo não confiável: só `https` em `*.oaiusercontent.com`, sem porta, credencial nem redirecionamento, com 25 s e tamanho
+- O endereço do anexo é argumento, logo não confiável: só `https` nos hosts de arquivos da OpenAI, sem porta, credencial nem redirecionamento, com 25 s e tamanho
   contado enquanto baixa. Host recusado aparece no log só pelo nome, para ajustar a lista se a OpenAI mudar de domínio.
+- **Hosts aceitos:** `*.oaiusercontent.com` e, desde 2026-12-23, `oaisdmntpr<região>.blob.core.windows.net`, o armazenamento da OpenAI no Azure, por onde o ChatGPT
+  entregou o anexo na produção (`brazilsouth`). O começo do nome não prova nada, porque qualquer pessoa registra uma conta do Azure: vale uma lista fechada de 22
+  regiões, as que a OpenAI também publica em `sdmntpr<região>.oaiusercontent.com`, conferidas por DNS. Para incluir outra, confira os dois nomes antes.
+- O log de cada envio diz como o arquivo veio (`anexo`: ausente, texto, recebido ou invalido), nunca o endereço.
 - **Revogação no meio do envio:** a conexão é conferida de novo depois de o arquivo chegar, nos dois caminhos.
 - **Pedidos ao mesmo tempo:** o primeiro arquivo de um registro usa o caminho padrão do id (um backup sem arquivos o reencontra por ele; a reserva é uma gravação condicional,
   `create`) e, havendo algo lá, o envio usa um caminho só dele. O registro só passa a apontar para o arquivo novo se ainda apontava para o que o pedido leu; quem perde apaga só o que gravou. Trocar uma
@@ -46,10 +51,10 @@ delas (privacidade).
 
 ## Limites conhecidos
 
-- A OpenAI não documenta o host nem a duração do endereço do anexo, e há relato de o aplicativo de celular mandar um texto no lugar dele; nesse caso valem os
+- A OpenAI não documenta os hosts nem a duração do endereço do anexo, e há relato de o aplicativo de celular mandar um texto no lugar dele; nesse caso valem os
   caminhos 2 e 3.
 - O Claude (claude.ai) não tem forma documentada de passar um anexo a um MCP, e a rede do ambiente de código dele é restrita: o caminho 2 depende de o domínio do
-  Prumo estar liberado. Sem isso, sobra o link da tela.
+  Prumo estar liberado nas configurações da conta (com ele liberado, funcionou em 2026-12-23). Sem isso, sobra o link da tela.
 - A conexão revogada nos segundos em que o arquivo já está indo para o R2 ainda conclui aquele envio.
 - Se o R2 falhar ao apagar, o registro já saiu e o arquivo privado fica órfão, como em todo apagar da Dieta hoje. Uma fila de exclusão resolveria todos.
 
@@ -65,4 +70,9 @@ delas (privacidade).
   confirmação do PDF foram corrigidos com teste; o do tamanho do código não ocorria (a observação vai até 500 caracteres), mas ganhou folga e teste.
 - 2ª volta do Codex: cinco achados. Corrigidos com teste: primeiros envios simultâneos no mesmo caminho, remoção presa ao PDF confirmado e troca que desfazia
   edições. Os outros dois ficaram como limites conhecidos, acima. As últimas correções têm teste, sem terceira volta.
-- **Não verificado:** o ChatGPT e o Claude reais, que só alcançam o app publicado. Depois de publicar, reconecte ou atualize as ferramentas do conector.
+- **Produção, 2026-12-23** (logs): Claude, quatro fotos e um PDF pelo envio direto. ChatGPT: cinco chamadas sem anexo reconhecido, de causa não registrada (o log
+  ainda não dizia o formato); uma com o anexo, recusada pelo host do Azure; e a última sem ele, como a mensagem da recusa manda.
+- **Correção do host:** o teste com o endereço real falhou antes e passou depois; tipos, ESLint, 527 testes de unidade e 38 de integração (`mcp-diet-files`,
+  `mcp-income-files` e `mcp`). Revisão independente do Codex (segurança): só o nome do host recusado no log, que é proposital.
+- **Não verificado:** o download de um anexo real do ChatGPT, que só alcança o app publicado. Depois de publicar mudança nas ferramentas, atualize a lista no conector
+  (Refresh) e abra uma conversa nova.
