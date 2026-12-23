@@ -1,6 +1,6 @@
 # 145. Backup: arquivo incompleto recusado, grupos dentro da área e escolha das fotos e dos PDFs
 
-Estado: fases 1, 2 e 3 implementadas em 2026-12-21, sem publicação (fases 2 e 3 aprovadas pelo usuário no mesmo dia).
+Estado: fases 1, 2 e 3 no ar desde 2026-12-22 (fases 2 e 3 aprovadas pelo usuário no mesmo dia).
 
 Origem: pedido do usuário (2026-12-21) para conferir se exportar e importar funcionam e se a escolha na Configuração pode ser mais ou menos detalhada. A
 conferência achou a ida e a volta corretas, uma falha com arquivo incompleto (fase 1) e a escolha só por área inteira (fases 2 e 3).

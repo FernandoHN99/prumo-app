@@ -21,22 +21,22 @@ e Claude Code consultando a mesma base de conhecimento.
 O registro de entregas e as decisões vigentes por área estão em
 [Estado atual](.ai/context/current-state.md) (leia só a seção da área em que vai
 mexer); o índice e o estado de cada spec, em `.ai/specs/README.md`. Em resumo
-(atualizado em 2026-12-08; a data de cada fato está junto dele):
+(atualizado em 2026-12-23; a data de cada fato está junto dele):
 
 - App Next.js na Vercel, banco no Neon. A `dev` é o trabalho do dia a dia; a `main`
   é a produção ([fluxo de Git](docs/git-workflow.md)). As specs 099 a 103 e 105 foram
-  para a produção em 2026-11-04, as specs 120 a 126 em 2026-12-07 e as specs 127 a 131 em 2026-12-08 ([Produção](.ai/context/production.md)).
+  para a produção em 2026-11-04, as specs 120 a 126 em 2026-12-07 e as specs 127 a 131 em 2026-12-08; as seguintes trazem a data no [índice](.ai/specs/README.md) ([Produção](.ai/context/production.md)).
 - Áreas: todas opcionais, ligadas pelo próprio usuário na seção "Áreas" da Configuração ([spec 121](.ai/specs/121-optional-areas.md),
   no ar desde 2026-12-07): Investimentos, Previdência, Gastos familiares, Renda ("Recebimentos" até a [spec 129](.ai/specs/129-navigation-cash-flow-and-overtime.md), no ar desde 2026-12-08; no menu, Gastos familiares fica dentro dela), Saúde (Remédios,
   [spec 120](.ai/specs/120-health-medications.md)) e as calculadoras do grupo Ferramentas, que não gravam dados: CLT × PJ (`/clt-pj`,
   [spec 114](.ai/specs/114-clt-pj-calculator.md)) e Calculadora de dieta (`/calculadora-dieta`,
-  [spec 135](.ai/specs/135-diet-calculator.md), 2026-12-10, ainda sem publicação). Cada uma é uma linha de `module_grants`, conferida
+  [spec 135](.ai/specs/135-diet-calculator.md), no ar desde 2026-12-13). Cada uma é uma linha de `module_grants`, conferida
   no servidor; desligar só esconde (404) e os dados ficam. Conta nova nasce com Investimentos e as duas calculadoras ligados.
 - As telas se atualizam sozinhas quando os dados mudam fora delas (MCP, outro aparelho): marca de mudança por usuário
   (`user_change_marks`, gatilhos no banco), `GET /api/live` e `LiveRefresh` no `AppFrame`
   ([spec 122](.ai/specs/122-live-refresh.md), no ar desde 2026-12-07).
 - O app não chama IA: a leitura de holerite pelo Gemini saiu na [spec 143](.ai/specs/143-no-in-app-ai-photo-delete-mcp-parity.md)
-  (2026-12-21, na `dev` local) e a IA trabalha só pelo MCP; o padrão desacoplado antigo está guardado na spec.
+  (no ar desde 2026-12-21) e a IA trabalha só pelo MCP; o padrão desacoplado antigo está guardado na spec.
 - As cotações vêm só do job agendado (`pnpm quotes:sync`); a abertura do app não
   consulta provedores.
 - O Claude lê os dados do app por um MCP, com consentimento OAuth em `/autorizar`

@@ -1,6 +1,6 @@
 # 144 — Saúde: Treinos (gasto de calorias e treinos vindos da Garmin)
 
-Estado: **implementada no ambiente local em 2026-12-21**, com commit na `dev` local, sem push nem publicação. Grande e sensível: modelo de dados novo,
+Estado: **no ar desde 2026-12-22**. Grande e sensível: modelo de dados novo,
 escopo por usuário, dados de saúde e uma gravação automática.
 
 Origem: pedido do usuário em 2026-12-21: buscar uma vez por dia, no Mac, os dados do MCP da Garmin, ter uma área de treino

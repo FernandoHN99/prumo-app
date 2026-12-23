@@ -264,7 +264,7 @@ noite: duas áreas novas em Finanças, também só de `voce@exemplo.com`
   `projecao_patrimonio`, [spec 127](../specs/127-mcp-pension-and-projection.md); no ar desde 2026-12-08);
 - o MCP cobre o que só a tela fazia ou calculava: detalhe da posição, títulos do Tesouro, metas padrão, resumo da Renda e das
   horas extras, tipo dos dias da folha, guardar e apagar o PDF do holerite, importar a folha `.xlsx` e as duas calculadoras ([spec 148](../specs/148-mcp-full-parity.md),
-  2026-12-22, sem publicação). `tests/unit/mcp-screen-parity.test.ts` exige, para cada ação e rota que grava, a
+  no ar desde 2026-12-22). `tests/unit/mcp-screen-parity.test.ts` exige, para cada ação e rota que grava, a
   ferramenta ou o motivo de ficar só na tela;
 - o Claude lê os dados do app por um MCP ([spec 109](../specs/109-mcp-read-only.md)) e, com a permissão `escrita`
   dada na tela `/autorizar`, também lança e altera dados em Investimentos, Gastos familiares e Recebimentos com horas
@@ -301,7 +301,7 @@ noite: duas áreas novas em Finanças, também só de `voce@exemplo.com`
   importados saiu de Investimentos para a Geral e mostra, por importação, as áreas restauradas (tabela `backup_import_logs`,
   migração `20261117120000_backup_import_log`, **na produção só pelo build do deploy**; fora dos backups e do MCP). Importar
   é o botão verde; Exportar abre um modal com as áreas. Nos dois se escolhem as partes de Investimentos, Renda e Dieta e se as fotos e os PDFs vão junto
-  ([spec 145](../specs/145-backup-groups-and-files-choice.md), 2026-12-21, sem publicação). Gastos familiares e Recebimentos não têm seção própria: sem o backup,
+  ([spec 145](../specs/145-backup-groups-and-files-choice.md), no ar desde 2026-12-22). Gastos familiares e Recebimentos não têm seção própria: sem o backup,
   não sobrou configuração deles (Regras de horas extras e pessoas ficam nas telas);
 - **Custo e rendimento em dólar** ([spec 113](../specs/113-usd-cost-and-dollar-return.md), no ar desde 2026-11-16, PR #6;
   histórico dos ETFs corrigido no mesmo dia): nas posições cotadas em dólar (ETFs e ações dos EUA; não o caixa em dólar), cada compra, venda e saldo
@@ -473,12 +473,12 @@ B3 sem chave, e o Alpha Vantage, de 25 consultas por dia, fica por último.
 backup próprio e a leitura `resumo_recuperacao` no MCP do Prumo. O período do topo vale para cards, gráfico e tabela, e as colunas da tabela são
 escolhidas por quem usa (`ColumnPicker`, guardado no navegador). Treinos ganhou o tempo em cada zona cardíaca e os passos por dia.
 
-## Treinos (2026-12-21, na `dev` local, sem publicação)
+## Treinos (no ar desde 2026-12-22)
 
 [Spec 144](../specs/144-health-training-garmin.md): área Treinos em Saúde (`/treinos` e `/treinos/lista`), alimentada pelo
 `pnpm garmin:sync` a partir do MCP da Garmin no Mac, com backup próprio e a leitura `resumo_treinos` no MCP do Prumo. O agendamento
-(`pnpm garmin:schedule`) está instalado no Mac do usuário desde 2026-12-21, contra o banco local. Dias com repouso implausível ficam fora
-das médias, com aviso na tela. Produção pede migração e publicação aprovadas.
+(`pnpm garmin:schedule`) está instalado no Mac do usuário e grava na produção desde 2026-12-23; o banco local só se atualiza com o comando à mão. Dias com repouso
+implausível ficam fora das médias, com aviso na tela.
 
 ## Renda (no ar desde 2026-12-08)
 

@@ -1,6 +1,6 @@
 # 143 — Sem IA dentro do app, apagar foto na tela e paridade entre o MCP e as telas
 
-Estado: **aprovado em 2026-12-21**; as quatro partes implementadas na `dev` local, sem commit nem publicação. Na parte 4
+Estado: **no ar desde 2026-12-21**, com as quatro partes. Na parte 4
 o usuário pediu "todas" as ações da Dieta que só o MCP fazia.
 Origem: pedido do usuário em 2026-12-21. (1) Tirar a chamada à API do Gemini: com o MCP, o usuário faz tudo pelo
 assistente dele, e ter pensado a leitura de holerite por IA dentro do app foi um equívoco. Decisão: apagar o código,

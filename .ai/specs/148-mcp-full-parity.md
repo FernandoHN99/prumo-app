@@ -1,6 +1,6 @@
 # 148. MCP: o que ainda só dava para fazer ou ver na tela
 
-Estado: **implementada em 2026-12-22, na `dev` local** (plano e merge aprovados pelo usuário no mesmo dia). Sem publicação.
+Estado: **no ar desde 2026-12-22** (plano e merge aprovados pelo usuário no mesmo dia).
 
 Origem: pedido do usuário (2026-12-22): varrer o aplicativo, achar o que só se faz à mão na tela e implementar no MCP. Continua a conferência da
 [143](143-no-in-app-ai-photo-delete-mcp-parity.md), que não registrou as lacunas abaixo, e a [146](146-diet-files-through-mcp.md) (fotos e PDFs da Dieta,
