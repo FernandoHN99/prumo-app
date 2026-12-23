@@ -2,7 +2,7 @@
 // estar numa das duas listas: um teste quebra se aparecer um modelo sem decisão,
 // para dado novo nunca ficar visível (ou escondido) por omissão.
 
-export type AreaId = "investimentos" | "mercado" | "previdencia" | "gastos_familiares" | "recebimentos" | "saude" | "dieta" | "treinos";
+export type AreaId = "investimentos" | "mercado" | "previdencia" | "gastos_familiares" | "recebimentos" | "saude" | "dieta" | "treinos" | "recuperacao";
 
 export type TableDefinition = {
   /** Nome do modelo no Prisma. */
@@ -16,7 +16,7 @@ export type TableDefinition = {
 };
 
 /** Concessão exigida por área, ligada pelo usuário na Configuração (spec 121); `null`: dado público. */
-export const AREA_MODULES: Record<AreaId, "INVESTMENTS" | "PENSION" | "FAMILY_EXPENSES" | "INCOME" | "HEALTH" | "DIET" | "TRAINING" | null> = {
+export const AREA_MODULES: Record<AreaId, "INVESTMENTS" | "PENSION" | "FAMILY_EXPENSES" | "INCOME" | "HEALTH" | "DIET" | "TRAINING" | "RECOVERY" | null> = {
   investimentos: "INVESTMENTS",
   mercado: "INVESTMENTS",
   // Sem tabela própria (sai por resumo_previdencia, spec 127): existe para a tela de consentimento.
@@ -26,6 +26,7 @@ export const AREA_MODULES: Record<AreaId, "INVESTMENTS" | "PENSION" | "FAMILY_EX
   saude: "HEALTH",
   dieta: "DIET",
   treinos: "TRAINING",
+  recuperacao: "RECOVERY",
 };
 
 export const AREA_LABELS: Record<AreaId, string> = {
@@ -37,12 +38,21 @@ export const AREA_LABELS: Record<AreaId, string> = {
   saude: "Saúde: remédios e doses",
   dieta: "Dieta: dietas, check-ins e peso",
   treinos: "Treinos: gasto de calorias e treinos",
+  recuperacao: "Recuperação: sono, HRV, repouso e estresse",
 };
 
 export const EXPOSED_TABLES: readonly TableDefinition[] = [
   // Treinos (spec 144), sincronizados da Garmin.
   { model: "TrainingDay", area: "treinos", description: "Gasto de calorias de cada dia (total, ativas, repouso) e passos. O total já inclui os treinos." },
-  { model: "TrainingActivity", area: "treinos", description: "Cada treino: tipo, data, duração, distância, calorias e frequência cardíaca." },
+  { model: "TrainingActivity", area: "treinos", description: "Cada treino: tipo, data, duração, distância, calorias, frequência cardíaca e segundos em cada zona cardíaca (zone1Seconds a zone5Seconds)." },
+  { model: "TrainingHeartZones", area: "treinos", description: "O início de cada zona cardíaca do usuário, em bpm; cada zona vai até o início da seguinte." },
+  // Recuperação (spec 147), sincronizada da Garmin.
+  {
+    model: "RecoveryDay",
+    area: "recuperacao",
+    description:
+      "Sono e recuperação de cada dia: sono em segundos e nota, HRV da noite e faixa normal (ms), frequência em repouso, mínima e máxima, estresse médio e Body Battery ao acordar. O dia de hoje ainda muda.",
+  },
   // Investimentos: a carteira do usuário, mês a mês.
   { model: "Institution", area: "investimentos", description: "Instituições (bancos e corretoras) onde há contas." },
   { model: "Account", area: "investimentos", description: "Contas da carteira, cada uma numa instituição." },

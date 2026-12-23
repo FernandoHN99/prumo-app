@@ -99,6 +99,7 @@ const ROUTES: Record<string, Decision> = {
   "recebimentos/backup/restore": BACKUP,
   "dieta/backup/restore": BACKUP,
   "treinos/backup/restore": BACKUP,
+  "recuperacao/backup/restore": BACKUP,
   "recebimentos/holerite": tools("enviar_pdf_holerite"),
   "recebimentos/horas-extras/importar": tools("importar_folha_horas"),
   "dieta/fotos": tools("enviar_foto_dieta"),

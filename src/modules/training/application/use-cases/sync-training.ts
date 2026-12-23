@@ -2,10 +2,8 @@ import type { Clock } from "@/core/clock";
 import type { UnitOfWork } from "@/core/unit-of-work";
 import { businessToday } from "@/lib/competence";
 import type { TrainingRepository, TrainingSource } from "@/modules/training/application/ports/training";
-import { addDays, type DateOnly, type DateRange } from "@/modules/training/domain/training";
-
-/** Quantos dias cada execução relê, para pegar o que o relógio enviou atrasado e o que foi editado ou apagado. */
-export const SYNC_WINDOW_DAYS = 14;
+import { resumeFrom } from "@/modules/training/domain/sync-window";
+import type { DateOnly, DateRange } from "@/modules/training/domain/training";
 
 export type SyncResult = DateRange & { days: number; activities: number; removed: number };
 
@@ -23,17 +21,18 @@ export class SyncTrainingUseCase {
   async execute({ from }: { from?: DateOnly } = {}): Promise<SyncResult> {
     const now = this.clock.now();
     const to = businessToday(now);
-    const windowStart = addDays(to, -(SYNC_WINDOW_DAYS - 1));
     const lastSync = await this.unitOfWork.run((repository) => repository.lastSyncedAt());
-    const resume = lastSync ? [windowStart, businessToday(lastSync)].sort()[0] : ((await this.source.firstActivityDay()) ?? windowStart);
-    const range = { from: from ?? resume, to };
+    const start = from ?? (lastSync ? resumeFrom(to, businessToday(lastSync)) : ((await this.source.firstActivityDay()) ?? resumeFrom(to, null)));
+    const range = { from: start, to };
 
     const days = await this.source.days(range);
     const activities = await this.source.activities(range);
+    const zones = await this.source.heartZones();
 
     const removed = await this.unitOfWork.run(async (repository) => {
       await repository.saveDays(days, now);
       await repository.saveActivities(activities, now);
+      if (zones) await repository.saveHeartZones(zones, now);
       return repository.removeMissing(
         range,
         activities.map((activity) => activity.externalId),

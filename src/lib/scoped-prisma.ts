@@ -66,6 +66,9 @@ const OWNED_MODELS = new Set([
   // Saúde: Treinos (spec 144), lidos pelo getTrainingContext e gravados pela sincronização e pelo backup.
   "TrainingDay",
   "TrainingActivity",
+  "TrainingHeartZones",
+  // Saúde: Recuperação (spec 147), lida pelo getRecoveryContext e gravada pela sincronização e pelo backup.
+  "RecoveryDay",
 ]);
 
 const WHERE_OPERATIONS = new Set([

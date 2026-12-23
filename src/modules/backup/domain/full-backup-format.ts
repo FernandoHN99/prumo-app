@@ -6,6 +6,7 @@ import { DIET_BACKUP_FORMAT, DIET_BACKUP_GROUPS, DIET_BACKUP_TABLES } from "@/mo
 import { FAMILY_BACKUP_FORMAT, FAMILY_BACKUP_TABLES } from "@/modules/family-expenses/domain/family-backup-format";
 import { HEALTH_BACKUP_FORMAT, HEALTH_BACKUP_TABLES } from "@/modules/health/domain/health-backup-format";
 import { INCOME_BACKUP_FORMAT, INCOME_BACKUP_GROUPS, INCOME_BACKUP_TABLES } from "@/modules/income/domain/income-backup-format";
+import { RECOVERY_BACKUP_FORMAT, RECOVERY_BACKUP_TABLES } from "@/modules/recovery/domain/recovery-backup-format";
 import { TRAINING_BACKUP_FORMAT, TRAINING_BACKUP_TABLES } from "@/modules/training/domain/training-backup-format";
 
 // Backup único (spec 112): um envelope sobre os arquivos próprios das áreas, que
@@ -16,7 +17,7 @@ import { TRAINING_BACKUP_FORMAT, TRAINING_BACKUP_TABLES } from "@/modules/traini
 export const FULL_BACKUP_FORMAT = "prumo-backup-completo";
 export const FULL_BACKUP_VERSION = 1;
 
-export type BackupAreaKey = "investments" | "familyExpenses" | "income" | "health" | "diet" | "training";
+export type BackupAreaKey = "investments" | "familyExpenses" | "income" | "health" | "diet" | "training" | "recovery";
 
 export type BackupAreaTable = { key: string; label: string };
 
@@ -100,6 +101,16 @@ export const BACKUP_AREAS: readonly BackupArea[] = [
     exportUrl: "/api/treinos/backup",
     restoreUrl: "/api/treinos/backup/restore",
     tables: TRAINING_BACKUP_TABLES,
+    groups: [],
+  },
+  {
+    key: "recovery",
+    label: "Recuperação",
+    format: RECOVERY_BACKUP_FORMAT,
+    module: "RECOVERY",
+    exportUrl: "/api/recuperacao/backup",
+    restoreUrl: "/api/recuperacao/backup/restore",
+    tables: RECOVERY_BACKUP_TABLES,
     groups: [],
   },
 ];

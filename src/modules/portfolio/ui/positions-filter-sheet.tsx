@@ -1,5 +1,6 @@
 "use client";
 
+import type { Icon } from "@phosphor-icons/react";
 import { FunnelSimpleIcon } from "@phosphor-icons/react/dist/ssr";
 
 import { BottomSheet, BottomSheetClose, BottomSheetTrigger, sheetButton } from "@/components/product/bottom-sheet";
@@ -38,6 +39,10 @@ export function PositionsFilterSheet({
   onClear,
   className,
   testId = "positions-filter-sheet",
+  title = "Filtros",
+  icon: Icon = FunnelSimpleIcon,
+  highlight,
+  clearLabel = "Limpar",
 }: {
   groups: FilterGroup[];
   /** Agrupamento da tabela; Gastos familiares (spec 082) não tem. */
@@ -47,33 +52,40 @@ export function PositionsFilterSheet({
   onClear: () => void;
   className?: string;
   testId?: string;
+  /** O nome do botão e da folha, quando a escolha não é um filtro (as colunas de uma tabela). */
+  title?: string;
+  icon?: Icon;
+  /** Destaca o botão e permite limpar. Por padrão, com algo selecionado. */
+  highlight?: boolean;
+  clearLabel?: string;
 }) {
   const active = groups.reduce((total, group) => total + group.selected.length, 0);
+  const highlighted = highlight ?? active > 0;
 
   return (
     <BottomSheet
-      title="Filtros"
+      title={title}
       testId={testId}
       trigger={
         <BottomSheetTrigger
-          aria-label={active > 0 ? `Filtros, ${active} ${active === 1 ? "ativo" : "ativos"}` : "Filtros"}
+          aria-label={highlighted ? `${title}, ${active} ${active === 1 ? "ativo" : "ativos"}` : title}
           className={cn(
             "inline-flex h-10 pointer-coarse:h-11 shrink-0 items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
-            active > 0 ? "border-primary/40 bg-primary/10 text-primary" : "border-border bg-card/60 text-foreground",
+            highlighted ? "border-primary/40 bg-primary/10 text-primary" : "border-border bg-card/60 text-foreground",
             className,
           )}
         >
-          <FunnelSimpleIcon aria-hidden="true" size={15} weight="bold" />
-          Filtros
-          {active > 0 ? (
+          <Icon aria-hidden="true" size={15} weight="bold" />
+          {title}
+          {highlighted ? (
             <span className="rounded-full bg-primary px-1.5 font-mono text-[length:var(--fs-10)] text-primary-foreground">{active}</span>
           ) : null}
         </BottomSheetTrigger>
       }
       footer={
         <>
-          <button type="button" onClick={onClear} disabled={active === 0} className={sheetButton({ variant: "secondary" })}>
-            Limpar
+          <button type="button" onClick={onClear} disabled={!highlighted} className={sheetButton({ variant: "secondary" })}>
+            {clearLabel}
           </button>
           <BottomSheetClose className={sheetButton({ variant: "primary" })}>{resultLabel(resultCount)}</BottomSheetClose>
         </>

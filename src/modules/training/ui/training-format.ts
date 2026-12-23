@@ -9,6 +9,9 @@ export const CATEGORY_COLORS: Record<TrainingCategory, string> = {
   OTHER: "#bbbbbb",
 };
 
+/** As zonas cardíacas: um tom só, mais forte a cada zona. */
+export const ZONE_COLORS: readonly string[] = [28, 46, 64, 82, 100].map((strength) => `color-mix(in oklab, var(--primary) ${strength}%, var(--card))`);
+
 const integer = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
 const oneDecimal = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
 

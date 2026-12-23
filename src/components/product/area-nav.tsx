@@ -13,6 +13,7 @@ import {
   ClockCountdownIcon,
   ForkKnifeIcon,
   GearSixIcon,
+  HeartbeatIcon,
   ListBulletsIcon,
   ListIcon,
   PiggyBankIcon,
@@ -64,6 +65,7 @@ const AREA_ICONS: Record<AreaKey, Icon> = {
   medications: PillIcon,
   diet: BarbellIcon,
   training: PersonSimpleRunIcon,
+  recovery: HeartbeatIcon,
   "clt-pj": ScalesIcon,
   "diet-calculator": ForkKnifeIcon,
 };
@@ -82,6 +84,7 @@ const PAGE_ICONS: Record<PageKey, Icon> = {
   "diet-compare": ArrowsLeftRightIcon,
   "training-overview": ChartLineUpIcon,
   "training-list": ListBulletsIcon,
+  recovery: HeartbeatIcon,
   "clt-pj": ScalesIcon,
   "diet-calculator": ForkKnifeIcon,
   settings: GearSixIcon,

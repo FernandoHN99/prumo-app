@@ -2,11 +2,20 @@ import type { UnitOfWork } from "@/core/unit-of-work";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { SCOPED_USER } from "@/lib/scoped-prisma";
 import type { SourceActivity, SourceDay, TrainingRepository } from "@/modules/training/application/ports/training";
-import type { DateOnly, DateRange } from "@/modules/training/domain/training";
+import type { DateOnly, DateRange, PerZone } from "@/modules/training/domain/training";
 
 // Adaptador do Prisma (spec 144). O cliente recebido já vem preso ao usuário (`scopedPrisma`).
 
 const dateValue = (date: DateOnly) => new Date(`${date}T00:00:00Z`);
+
+/** As cinco zonas nas colunas do banco. */
+const zoneColumns = (zones: PerZone | null) => ({
+  zone1Seconds: zones?.[0] ?? null,
+  zone2Seconds: zones?.[1] ?? null,
+  zone3Seconds: zones?.[2] ?? null,
+  zone4Seconds: zones?.[3] ?? null,
+  zone5Seconds: zones?.[4] ?? null,
+});
 
 export class PrismaTrainingRepository implements TrainingRepository {
   constructor(private readonly db: Prisma.TransactionClient) {}
@@ -31,7 +40,7 @@ export class PrismaTrainingRepository implements TrainingRepository {
       select: { id: true, externalId: true },
     });
     const ids = new Map(stored.map((row) => [row.externalId, row.id]));
-    const rows = activities.map((activity) => ({ ...activity, date: dateValue(activity.date), syncedAt }));
+    const rows = activities.map(({ zoneSeconds, ...activity }) => ({ ...activity, ...zoneColumns(zoneSeconds), date: dateValue(activity.date), syncedAt }));
 
     // Atividade já conhecida mantém o id, para o que vier a apontar para ela.
     for (const row of rows) {
@@ -40,6 +49,11 @@ export class PrismaTrainingRepository implements TrainingRepository {
     }
 
     await this.db.trainingActivity.createMany({ data: rows.filter((row) => !ids.has(row.externalId)).map((row) => ({ ...row, userId: SCOPED_USER })) });
+  }
+
+  async saveHeartZones([zone1Floor, zone2Floor, zone3Floor, zone4Floor, zone5Floor]: PerZone, syncedAt: Date) {
+    await this.db.trainingHeartZones.deleteMany();
+    await this.db.trainingHeartZones.create({ data: { zone1Floor, zone2Floor, zone3Floor, zone4Floor, zone5Floor, syncedAt, userId: SCOPED_USER } });
   }
 
   async removeMissing({ from, to }: DateRange, keptExternalIds: readonly string[]) {

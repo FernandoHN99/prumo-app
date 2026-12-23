@@ -5,11 +5,14 @@ import { scopedPrisma } from "../src/lib/scoped-prisma";
 import { readUserAccess } from "../src/modules/access/application/module-access";
 import { isDateOnly } from "../src/modules/diet/domain/dates";
 import { makeSyncTraining } from "../src/modules/training/composition/training";
+import { makeSyncRecovery } from "../src/modules/recovery/composition/recovery";
+import { GarminRecoverySource } from "../src/modules/recovery/infrastructure/garmin/garmin-recovery-source";
 import { GarminTrainingSource } from "../src/modules/training/infrastructure/garmin/garmin-training-source";
+import { patientCaller } from "../src/modules/training/infrastructure/garmin/patient-caller";
 import { McpStdioClient } from "../src/modules/training/infrastructure/garmin/mcp-stdio-client";
 
-// Sincronização de Treinos com a Garmin (spec 144): lê o MCP `garmin` desta máquina e grava na conta de
-// GARMIN_SYNC_USER_EMAIL, que precisa da área Treinos ligada. Sem IA no meio; rodar de novo não duplica.
+// Sincronização de Treinos (spec 144) e de Recuperação (spec 147) com a Garmin: lê o MCP `garmin` desta máquina e grava
+// na conta de GARMIN_SYNC_USER_EMAIL, só nas áreas que ela tem ligadas. Sem IA no meio; rodar de novo não duplica.
 //
 //   pnpm garmin:sync                      os últimos 14 dias (na primeira vez, tudo)
 //   pnpm garmin:sync --desde 2026-01-01   relê desde a data
@@ -35,27 +38,53 @@ async function main() {
 
   const user = await prisma.user.findFirst({ where: { email }, select: { id: true } });
   if (!user) throw new Error("A conta de GARMIN_SYNC_USER_EMAIL não existe neste banco.");
-  if (!(await readUserAccess(prisma, user.id)).modules.includes("TRAINING")) {
-    throw new Error("Ligue a área Treinos na Configuração dessa conta antes de sincronizar.");
+  const { modules } = await readUserAccess(prisma, user.id);
+  if (!modules.includes("TRAINING") && !modules.includes("RECOVERY")) {
+    throw new Error("Ligue a área Treinos ou Recuperação na Configuração dessa conta antes de sincronizar.");
   }
 
   const [command, ...args] = (process.env.GARMIN_MCP_COMMAND?.trim() || "uvx garmin-personal-mcp@0.5.0").split(/\s+/);
   const garmin = await McpStdioClient.start(command, args);
 
+  const source = patientCaller(garmin);
+  const scoped = scopedPrisma(prisma, user.id);
+
   try {
-    const result = await makeSyncTraining({ prisma: scopedPrisma(prisma, user.id), source: new GarminTrainingSource(garmin) }).execute({ from });
-    // Só contagens no log: nada de calorias, frequência nem nomes de treino.
-    console.log(`${new Date().toISOString()} Garmin ${result.from} a ${result.to}: ${result.days} dias, ${result.activities} treinos, ${result.removed} removidos.`);
+    // Só contagens no log: nada de calorias, frequência, sono nem nomes de treino.
+    if (modules.includes("TRAINING")) {
+      await report("Treinos", async () => {
+        const result = await makeSyncTraining({ prisma: scoped, source: new GarminTrainingSource(source) }).execute({ from });
+        return `${result.from} a ${result.to}: ${result.days} dias, ${result.activities} treinos, ${result.removed} removidos`;
+      });
+    }
+
+    if (modules.includes("RECOVERY")) {
+      await report("Recuperação", async () => {
+        const result = await makeSyncRecovery({ prisma: scoped, source: new GarminRecoverySource(source) }).execute({ from });
+        return `${result.from} a ${result.to}: ${result.days} dias`;
+      });
+    }
   } finally {
     garmin.close();
   }
 }
 
+/** Uma linha de log por área; a falha de uma não impede a outra. */
+async function report(area: string, sync: () => Promise<string>) {
+  try {
+    console.log(`${new Date().toISOString()} ${area}, ${await sync()}.`);
+  } catch (error) {
+    fail(`na sincronização de ${area}`, error);
+  }
+}
+
+function fail(where: string, error: unknown) {
+  // Erro do banco ou de formato pode trazer os valores lidos: deles, só o tipo.
+  const message = error instanceof Error ? (/^(Prisma|Zod|\$Zod)/.test(error.name) ? error.name : error.message) : "erro desconhecido";
+  console.error(`${new Date().toISOString()} Falha ${where}: ${message}`);
+  process.exitCode = 1;
+}
+
 main()
-  .catch((error: unknown) => {
-    // Erro do banco pode trazer os valores gravados: dele, só o tipo.
-    const message = error instanceof Error ? (error.name.startsWith("Prisma") ? error.name : error.message) : "erro desconhecido";
-    console.error(`${new Date().toISOString()} Falha na sincronização: ${message}`);
-    process.exitCode = 1;
-  })
+  .catch((error: unknown) => fail("na sincronização", error))
   .finally(() => getPrismaClient()?.$disconnect());

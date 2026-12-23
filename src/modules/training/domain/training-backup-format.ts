@@ -1,11 +1,12 @@
 // Backup de Treinos (spec 144): arquivo próprio, só com os dados do usuário. Formato: docs/backup-format.md.
 
 export const TRAINING_BACKUP_FORMAT = "prumo-treinos";
-export const TRAINING_BACKUP_VERSION = 1;
+export const TRAINING_BACKUP_VERSION = 2;
 
 export const TRAINING_BACKUP_TABLES = [
   { key: "trainingDays", label: "Dias com gasto" },
   { key: "trainingActivities", label: "Treinos" },
+  { key: "trainingHeartZones", label: "Zonas cardíacas" },
 ] as const;
 
 export type TrainingBackupTableKey = (typeof TRAINING_BACKUP_TABLES)[number]["key"];

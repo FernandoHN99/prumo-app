@@ -3,6 +3,15 @@
 export type PeriodRange = { from: string; to: string };
 export type PeriodPreset = { key: string; label: string; months: number | "ytd" | "all" };
 
+/** Os atalhos das telas com histórico diário. */
+export const DEFAULT_PRESETS: readonly PeriodPreset[] = [
+  { key: "1m", label: "1M", months: 1 },
+  { key: "3m", label: "3M", months: 3 },
+  { key: "6m", label: "6M", months: 6 },
+  { key: "12m", label: "12M", months: 12 },
+  { key: "all", label: "Tudo", months: "all" },
+];
+
 /** O mesmo dia, `months` meses antes (no último dia do mês quando ele não existe). */
 function monthsBefore(date: string, months: number) {
   const target = new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1 - months, 1));

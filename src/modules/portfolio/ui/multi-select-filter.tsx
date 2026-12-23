@@ -22,6 +22,10 @@ export function MultiSelectFilter({
   onChange,
   formatOption,
   multiple = true,
+  highlight = selected.length > 0,
+  listLabel = `Filtrar por ${label}`,
+  clearLabel = "Limpar seleção",
+  onClear = () => onChange([]),
 }: {
   label: string;
   options: string[];
@@ -31,6 +35,11 @@ export function MultiSelectFilter({
   formatOption?: (value: string) => string;
   /** Gastos familiares usa seleção única para pessoa e, por padrão, mês. */
   multiple?: boolean;
+  /** Destaca o botão e oferece limpar. Por padrão, com algo selecionado; o seletor de colunas, só fora do padrão. */
+  highlight?: boolean;
+  listLabel?: string;
+  clearLabel?: string;
+  onClear?: () => void;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -58,13 +67,13 @@ export function MultiSelectFilter({
         }
         className={cn(
           "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[length:var(--fs-11)] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
-          selected.length > 0
+          highlight
             ? "border-primary/40 bg-primary/10 text-primary"
             : "border-border bg-card/60 text-muted-foreground hover:text-foreground data-popup-open:text-foreground",
         )}
       >
         {label}
-        {selected.length > 0 ? (
+        {highlight ? (
           <span className="rounded-full bg-primary px-1.5 font-mono text-[length:var(--fs-10)] text-primary-foreground">
             {selected.length}
           </span>
@@ -76,7 +85,7 @@ export function MultiSelectFilter({
           weight="bold"
         />
       </ComboboxTrigger>
-      <ComboboxContent aria-label={`Filtrar por ${label}`} className="w-[max(var(--anchor-width),14rem)]">
+      <ComboboxContent aria-label={listLabel} className="w-[max(var(--anchor-width),14rem)]">
         {/* A busca também conduz o teclado; no toque o Base UI não a foca, sem abrir o teclado virtual. */}
         <ComboboxSearch aria-label={`Buscar em ${label}`} placeholder="Buscar" />
         <ComboboxEmpty>Nenhuma opção encontrada</ComboboxEmpty>
@@ -87,7 +96,7 @@ export function MultiSelectFilter({
             </ComboboxItem>
           )}
         </ComboboxList>
-        {selected.length > 0 && multiple ? (
+        {highlight && multiple ? (
           <ComboboxFooter>
             <button
               type="button"
@@ -95,11 +104,11 @@ export function MultiSelectFilter({
                 // Fecha a lista, como o menu anterior: o botão some ao limpar e o
                 // foco volta para o filtro em vez de se perder na página.
                 setOpen(false);
-                onChange([]);
+                onClear();
               }}
               className="flex w-full items-center rounded-lg px-2.5 py-2 text-[length:var(--fs-11)] text-muted-foreground outline-none transition-colors select-none hover:bg-white/[0.06] hover:text-foreground focus-visible:bg-white/[0.06] focus-visible:text-foreground"
             >
-              Limpar seleção
+              {clearLabel}
             </button>
           </ComboboxFooter>
         ) : null}

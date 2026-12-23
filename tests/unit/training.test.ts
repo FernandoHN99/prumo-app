@@ -4,8 +4,9 @@ import test from "node:test";
 import { fixedClock } from "@/core/clock";
 import type { SourceActivity } from "@/modules/training/application/ports/training";
 import { SyncTrainingUseCase } from "@/modules/training/application/use-cases/sync-training";
-import { categoryOf, coveredRange, markImplausible, plannedKcalOn, summarize, weeklySeries, weekStart, type TrainingActivityRecord, type TrainingDayRecord } from "@/modules/training/domain/training";
+import { categoryOf, coveredRange, markImplausible, plannedKcalOn, summarize, weeklySeries, weekStart, zoneLimits, zoneShares, zoneTotals, mainZone, type TrainingActivityRecord, type TrainingDayRecord } from "@/modules/training/domain/training";
 import { GarminTrainingSource } from "@/modules/training/infrastructure/garmin/garmin-training-source";
+import { patientCaller } from "@/modules/training/infrastructure/garmin/patient-caller";
 import { childEnvironment } from "@/modules/training/infrastructure/garmin/mcp-stdio-client";
 
 import { InMemoryTrainingRepository, InMemoryTrainingSource } from "../support/in-memory/training";
@@ -24,6 +25,7 @@ const activity = (date: string, category: TrainingActivityRecord["category"], kc
   kcal,
   avgHeartRate: null,
   maxHeartRate: null,
+  zoneSeconds: null,
 });
 
 const source = (externalId: string, date: string): SourceActivity => ({
@@ -37,6 +39,7 @@ const source = (externalId: string, date: string): SourceActivity => ({
   kcal: 100,
   avgHeartRate: null,
   maxHeartRate: null,
+  zoneSeconds: null,
 });
 
 test("cada tipo cai na sua categoria; desconhecido em Outros", () => {
@@ -142,4 +145,45 @@ test("o servidor da Garmin não recebe os segredos do app", () => {
     HOME: "/h",
     GARMIN_PERSONAL_API_KEY: "k",
   });
+});
+
+test("as zonas somam só os treinos medidos, e sem tempo em zona não há o que mostrar", () => {
+  assert.deepEqual(zoneTotals([{ zoneSeconds: [10, 20, 0, 0, 10] }, { zoneSeconds: null }, { zoneSeconds: [0, 0, 0, 0, 40] }]), [10, 20, 0, 0, 50]);
+  assert.equal(zoneTotals([{ zoneSeconds: null }, { zoneSeconds: [0, 0, 0, 0, 0] }]), null);
+  assert.deepEqual(zoneShares([25, 75, 0, 0, 0]), [0.25, 0.75, 0, 0, 0]);
+  assert.equal(mainZone([5, 9, 1, 0, 0]), 1);
+  assert.equal(mainZone([0, 0, 0, 0, 0]), null);
+  assert.equal(zoneLimits([100, 120, 140, 160, 180], 0), "100 a 119 bpm");
+  assert.equal(zoneLimits([100, 120, 140, 160, 180], 4), "180 bpm ou mais");
+});
+
+test("a Garmin: zonas ausentes são nulas, e os limites vêm da linha padrão", async () => {
+  const base = { activityId: 1, activityName: "Força", activityType: { typeKey: "strength_training" }, startTimeLocal: "2026-12-20 10:00:00", startTimeGMT: "2026-12-20 13:00:00", duration: 60 };
+  const garmin = new GarminTrainingSource({
+    callTool: async (name) =>
+      name === "garmin_get_heart_rate_zones"
+        ? {
+            results: [
+              { sport: "RUNNING", zone1Floor: 1, zone2Floor: 2, zone3Floor: 3, zone4Floor: 4, zone5Floor: 5 },
+              { sport: "DEFAULT", zone1Floor: 100, zone2Floor: 120, zone3Floor: 140, zone4Floor: 160, zone5Floor: 180 },
+            ],
+          }
+        : { results: [base, { ...base, activityId: 2, hrTimeInZone_1: 30.4, hrTimeInZone_2: 5 }] },
+  });
+
+  assert.deepEqual((await garmin.activities({ from: "2026-12-20", to: "2026-12-20" })).map((entry) => entry.zoneSeconds), [null, [30, 5, 0, 0, 0]]);
+  assert.deepEqual(await garmin.heartZones(), [100, 120, 140, 160, 180]);
+});
+
+test("passando do limite de consultas, espera o que a Garmin pede; outro erro sobe na hora", async () => {
+  const waits: number[] = [];
+  const wait = async (seconds: number) => void waits.push(seconds);
+  let calls = 0;
+  const limited = patientCaller({ callTool: async () => (++calls < 3 ? Promise.reject(new Error('HTTP 429: {"retryInSeconds":7}')) : "ok") }, wait);
+
+  assert.equal(await limited.callTool("x", {}), "ok");
+  assert.deepEqual(waits, [8, 8]);
+  await assert.rejects(patientCaller({ callTool: async () => Promise.reject(new Error("HTTP 500")) }, wait).callTool("x", {}), /500/);
+  await assert.rejects(patientCaller({ callTool: async () => Promise.reject(new Error("HTTP 429")) }, wait).callTool("x", {}), /429/);
+  assert.deepEqual(waits.slice(2), [61, 61, 61]);
 });
