@@ -1,6 +1,6 @@
 "use client";
 
-import { BarbellIcon, FireIcon, LightningIcon, ScalesIcon, TimerIcon } from "@phosphor-icons/react/dist/ssr";
+import { BarbellIcon, FireIcon, FootprintsIcon, LightningIcon, ScalesIcon, TimerIcon } from "@phosphor-icons/react/dist/ssr";
 import dynamic from "next/dynamic";
 import { useState } from "react";
 
@@ -9,8 +9,9 @@ import { InfoHint } from "@/components/product/info-hint";
 import { KpiCard } from "@/components/product/kpi-card";
 import { Segmented } from "@/components/product/segmented";
 import type { TrainingView } from "@/modules/training/application/get-training-view";
-import { CATEGORIES, plannedKcalOn, summarize, weeklySeries } from "@/modules/training/domain/training";
+import { CATEGORIES, plannedKcalOn, summarize, weeklySeries, zoneTotals } from "@/modules/training/domain/training";
 import { WEEK_METRICS, type WeekMetric } from "@/modules/training/ui/training-charts";
+import { HeartZones } from "@/modules/training/ui/heart-zones";
 import { TrainingFilters, useTrainingFilters } from "@/modules/training/ui/training-filters";
 import { formatDuration, formatInteger, formatKcal, formatOneDecimal, formatSignedKcal } from "@/modules/training/ui/training-format";
 
@@ -27,6 +28,8 @@ export function TrainingOverview({ view }: { view: TrainingView }) {
   const weeks = weeklySeries(view.days, filters.activities, filters.range, view.diets ? plannedKcalOn(view.diets) : undefined);
   const categories = CATEGORIES.filter((category) => filters.activities.some((activity) => activity.category === category));
 
+  const zones = zoneTotals(filters.activities);
+
   const compared = weeks.filter((week) => week.plannedKcalPerDay !== null);
   const comparedDays = compared.reduce((total, week) => total + week.plannedDays, 0);
   // Ponderado pelos dias: uma semana pela metade não pesa como uma inteira.
@@ -37,7 +40,7 @@ export function TrainingOverview({ view }: { view: TrainingView }) {
     <>
       <TrainingFilters filters={filters} />
 
-      <section aria-label="Resumo do período" className="mt-6 grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 lg:grid-cols-4">
+      <section aria-label="Resumo do período" className="mt-6 grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 xl:grid-cols-5">
         <KpiCard
           label="Gasto por dia"
           icon={<FireIcon {...icon} />}
@@ -81,6 +84,16 @@ export function TrainingOverview({ view }: { view: TrainingView }) {
             dense
           />
         )}
+        <div className="min-[360px]:max-xl:col-span-2">
+          <KpiCard
+            label="Passos por dia"
+            icon={<FootprintsIcon {...icon} />}
+            value={summary.stepsPerDay === null ? "—" : formatInteger(summary.stepsPerDay)}
+            detail="média dos dias completos"
+            testId="training-kpi-steps"
+            dense
+          />
+        </div>
       </section>
 
       <section aria-label="Gasto por dia" className="premium-panel mt-6 rounded-[24px] p-5 sm:p-7">
@@ -106,6 +119,13 @@ export function TrainingOverview({ view }: { view: TrainingView }) {
         </div>
         <WeeklyTrainingChart weeks={weeks} categories={categories} metric={metric} />
       </section>
+
+      {zones ? (
+        <section aria-label="Zonas cardíacas" className="premium-panel mt-6 rounded-[24px] p-5 sm:p-7">
+          <h2 className="mb-5 text-base font-semibold tracking-[-0.025em]">Tempo em cada zona cardíaca</h2>
+          <HeartZones zones={zones} floors={view.zoneFloors} />
+        </section>
+      ) : null}
     </>
   );
 }

@@ -88,6 +88,8 @@ export function describeRestored(key: BackupAreaKey, counts: Record<string, numb
       return `${count(counts.medicationDoses)} doses de ${count(counts.medications)} remédios`;
     case "training":
       return `${count(counts.trainingActivities)} treinos e ${count(counts.trainingDays)} dias de gasto`;
+    case "recovery":
+      return `${count(counts.recoveryDays)} dias de sono e recuperação`;
     case "diet":
       return `${count(counts.dietCheckIns)} check-ins, ${count(counts.dietPlans)} dietas e ${count(counts.dietPhotos)} fotos`;
   }

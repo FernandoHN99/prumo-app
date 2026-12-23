@@ -4,8 +4,8 @@ import { XIcon } from "@phosphor-icons/react/dist/ssr";
 import { parseAsArrayOf, parseAsString, useQueryStates } from "nuqs";
 
 import { PeriodFilter } from "@/components/product/period-filter";
-import { presetRange, type PeriodPreset, type PeriodRange } from "@/lib/period-presets";
-import { isDateOnly } from "@/modules/diet/domain/dates";
+import { usePeriodQuery } from "@/components/product/use-period-query";
+import { DEFAULT_PRESETS } from "@/lib/period-presets";
 import { MultiSelectFilter } from "@/modules/portfolio/ui/multi-select-filter";
 import { PositionsFilterSheet, type FilterGroup } from "@/modules/portfolio/ui/positions-filter-sheet";
 import type { TrainingView } from "@/modules/training/application/get-training-view";
@@ -14,28 +14,14 @@ import { CATEGORIES, CATEGORY_LABELS, coveredRange, inRange, typeLabel, type Tra
 // Filtros das duas telas de Treinos (spec 144), nas peças do app: o período da Dieta (`PeriodFilter`) e, como em Posições
 // e Gastos familiares, listas no computador e uma folha de baixo no celular. Ficam no endereço da página.
 
-const PRESETS: readonly PeriodPreset[] = [
-  { key: "1m", label: "1M", months: 1 },
-  { key: "3m", label: "3M", months: 3 },
-  { key: "6m", label: "6M", months: 6 },
-  { key: "12m", label: "12M", months: 12 },
-  { key: "all", label: "Tudo", months: "all" },
-];
-const DEFAULT_MONTHS = 3;
-
 const list = parseAsArrayOf(parseAsString).withDefault([]);
 const isCategory = (value: string): value is TrainingCategory => (CATEGORIES as readonly string[]).includes(value);
 
 export function useTrainingFilters(view: TrainingView) {
-  const [query, setQuery] = useQueryStates({ de: parseAsString, ate: parseAsString, categoria: list, treino: list }, { clearOnDefault: true });
+  const [query, setQuery] = useQueryStates({ categoria: list, treino: list }, { clearOnDefault: true });
 
   const covered = coveredRange(view.days, view.activities, view.syncedOn, view.today);
-  const initial = presetRange(DEFAULT_MONTHS, covered.from, covered.to);
-  // O endereço pode trazer qualquer texto: só vale uma data que esteja no trecho lido da Garmin.
-  const dateOf = (value: string | null, fallback: string) => (value && isDateOnly(value) && inRange(value, covered) ? value : fallback);
-  const to = dateOf(query.ate, initial.to);
-  const from = dateOf(query.de, initial.from);
-  const range: PeriodRange = { from: from > to ? to : from, to };
+  const { range, setRange } = usePeriodQuery(covered);
 
   const categories = query.categoria.filter(isCategory);
   const nameOf = (activity: TrainingView["activities"][number]) => typeLabel(activity.typeKey, activity.name);
@@ -60,8 +46,7 @@ export function useTrainingFilters(view: TrainingView) {
   return {
     covered,
     range,
-    setRange: (next: PeriodRange) =>
-      void setQuery(next.from === initial.from && next.to === initial.to ? { de: null, ate: null } : { de: next.from, ate: next.to }),
+    setRange,
     groups,
     filtering: categories.length + selectedTypes.length > 0,
     clear: () => void setQuery({ categoria: null, treino: null }),
@@ -73,7 +58,7 @@ export function TrainingFilters({ filters }: { filters: ReturnType<typeof useTra
   const { groups, activities, clear, filtering } = filters;
 
   return (
-    <PeriodFilter value={filters.range} onChange={filters.setRange} min={filters.covered.from} max={filters.covered.to} presets={PRESETS} testId="training-period">
+    <PeriodFilter value={filters.range} onChange={filters.setRange} min={filters.covered.from} max={filters.covered.to} presets={DEFAULT_PRESETS} testId="training-period">
       <PositionsFilterSheet
         className="order-last ml-auto sm:hidden"
         testId="training-filter-sheet"

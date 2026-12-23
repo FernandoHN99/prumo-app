@@ -467,6 +467,12 @@ B3 sem chave, e o Alpha Vantage, de 25 consultas por dia, fica por último.
   competência (`PERIOD_START` saiu do código). A Projeção continua só com meses consecutivos. Grupo de metas que detalha uma
   classe sem meta pode ficar vazio. Com migração (`target_plan_period_start`); `2023-10-01` gravado no plano do usuário na publicação.
 
+## Recuperação (2026-12-23)
+
+[Spec 147](../specs/147-health-recovery-and-heart-zones.md): área Recuperação em Saúde (`/recuperacao`), pelo mesmo `pnpm garmin:sync` de Treinos, com
+backup próprio e a leitura `resumo_recuperacao` no MCP do Prumo. O período do topo vale para cards, gráfico e tabela, e as colunas da tabela são
+escolhidas por quem usa (`ColumnPicker`, guardado no navegador). Treinos ganhou o tempo em cada zona cardíaca e os passos por dia.
+
 ## Treinos (2026-12-21, na `dev` local, sem publicação)
 
 [Spec 144](../specs/144-health-training-garmin.md): área Treinos em Saúde (`/treinos` e `/treinos/lista`), alimentada pelo

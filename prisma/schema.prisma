@@ -68,6 +68,8 @@ model User {
   dietEvents           DietEvent[]
   trainingDays         TrainingDay[]
   trainingActivities   TrainingActivity[]
+  trainingHeartZones   TrainingHeartZones?
+  recoveryDays         RecoveryDay[]
   mcpConnections       McpConnection[]
   mcpCodes             McpAuthorizationCode[]
   undoEntries          PortfolioUndoEntry[]
@@ -96,6 +98,8 @@ enum AppModule {
   DIET
   // Saúde: Treinos (spec 144).
   TRAINING
+  // Saúde: Recuperação (spec 147).
+  RECOVERY
 }
 
 // Papéis das ações administrativas, separados das áreas: administrar acessos
@@ -1662,10 +1666,61 @@ model TrainingActivity {
   kcal            Int?
   avgHeartRate    Int?     @map("avg_heart_rate")
   maxHeartRate    Int?     @map("max_heart_rate")
+  /// Segundos em cada zona cardíaca (spec 147); nulos quando a fonte não informou.
+  zone1Seconds    Int?     @map("zone1_seconds")
+  zone2Seconds    Int?     @map("zone2_seconds")
+  zone3Seconds    Int?     @map("zone3_seconds")
+  zone4Seconds    Int?     @map("zone4_seconds")
+  zone5Seconds    Int?     @map("zone5_seconds")
   syncedAt        DateTime @map("synced_at") @db.Timestamptz(3)
   user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, externalId])
   @@index([userId, date])
   @@map("training_activities")
+}
+
+/// O início de cada zona cardíaca, em bpm, como está hoje na Garmin (spec 147). Só explica as zonas na tela.
+model TrainingHeartZones {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @unique @map("user_id") @db.Uuid
+  zone1Floor Int      @map("zone1_floor")
+  zone2Floor Int      @map("zone2_floor")
+  zone3Floor Int      @map("zone3_floor")
+  zone4Floor Int      @map("zone4_floor")
+  zone5Floor Int      @map("zone5_floor")
+  syncedAt   DateTime @map("synced_at") @db.Timestamptz(3)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("training_heart_zones")
+}
+
+// Saúde: Recuperação (spec 147). Vem da Garmin pelo `pnpm garmin:sync`; tudo por `getRecoveryContext` ou pela fábrica do
+// caso de uso, sempre com o cliente preso ao usuário.
+
+/// Sono e recuperação de um dia. O sono e a HRV são da noite que terminou na data.
+model RecoveryDay {
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  date             DateTime @db.Date
+  sleepSeconds     Int?     @map("sleep_seconds")
+  /// Nota da Garmin, de 0 a 100.
+  sleepScore       Int?     @map("sleep_score")
+  /// Média da noite, em ms, e a faixa normal da pessoa naquela data.
+  hrvMs            Int?     @map("hrv_ms")
+  hrvLowMs         Int?     @map("hrv_low_ms")
+  hrvHighMs        Int?     @map("hrv_high_ms")
+  restingHeartRate Int?     @map("resting_heart_rate")
+  minHeartRate     Int?     @map("min_heart_rate")
+  maxHeartRate     Int?     @map("max_heart_rate")
+  /// Média do dia, de 0 a 100.
+  stress           Int?
+  /// Body Battery ao acordar, de 0 a 100.
+  wakeBattery      Int?     @map("wake_battery")
+  /// Quando foi lido da fonte: o dia só está completo se foi lido depois de acabar.
+  syncedAt         DateTime @map("synced_at") @db.Timestamptz(3)
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@map("recovery_days")
 }

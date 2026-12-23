@@ -69,6 +69,30 @@ export function markImplausible(days: readonly Omit<TrainingDayRecord, "implausi
 /** O dia que vale para médias de gasto: completo e com repouso plausível. */
 const countsForAverage = (day: TrainingDayRecord) => day.complete && !day.implausible;
 
+/** Um valor por zona cardíaca, da 1 à 5. */
+export type PerZone = [number, number, number, number, number];
+
+export const ZONE_NAMES: readonly string[] = ["Aquecimento", "Leve", "Aeróbico", "Limiar", "Máximo"];
+
+/** "97 a 115 bpm"; a última zona não tem fim. */
+export const zoneLimits = (floors: PerZone, index: number) => (index === 4 ? `${floors[4]} bpm ou mais` : `${floors[index]} a ${floors[index + 1] - 1} bpm`);
+
+/** O tempo somado em cada zona, só dos treinos em que a fonte o informou; nulo sem nenhum segundo em zona. */
+export function zoneTotals(activities: readonly { zoneSeconds: PerZone | null }[]): PerZone | null {
+  const totals: PerZone = [0, 0, 0, 0, 0];
+  for (const { zoneSeconds } of activities) zoneSeconds?.forEach((seconds, index) => (totals[index] += seconds));
+  return totals.some((seconds) => seconds > 0) ? totals : null;
+}
+
+/** A parte de cada zona no tempo em zonas, de 0 a 1. */
+export function zoneShares(zones: PerZone): PerZone {
+  const total = sum(zones);
+  return zones.map((seconds) => (total ? seconds / total : 0)) as PerZone;
+}
+
+/** O índice da zona com mais tempo; nulo sem tempo em nenhuma. */
+export const mainZone = (zones: PerZone | null) => (zones && Math.max(...zones) > 0 ? zones.indexOf(Math.max(...zones)) : null);
+
 export type TrainingActivityRecord = {
   id: string;
   typeKey: string;
@@ -82,6 +106,7 @@ export type TrainingActivityRecord = {
   kcal: number | null;
   avgHeartRate: number | null;
   maxHeartRate: number | null;
+  zoneSeconds: PerZone | null;
 };
 
 export type DateRange = { from: DateOnly; to: DateOnly };

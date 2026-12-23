@@ -5,7 +5,7 @@ import type { AppModule } from "@/generated/prisma/enums";
 // Configuração (`module_grants`), e o servidor confere a concessão em cada página, ação e rota. A
 // Previdência é uma tela de Investimentos com concessão própria.
 
-export type AreaKey = "investments" | "income" | "medications" | "diet" | "training" | "clt-pj" | "diet-calculator";
+export type AreaKey = "investments" | "income" | "medications" | "diet" | "training" | "recovery" | "clt-pj" | "diet-calculator";
 
 export type PageKey =
   | "overview"
@@ -21,6 +21,7 @@ export type PageKey =
   | "diet-compare"
   | "training-overview"
   | "training-list"
+  | "recovery"
   | "clt-pj"
   | "diet-calculator"
   | "settings";
@@ -103,6 +104,14 @@ export const APP_AREAS: readonly AppArea[] = [
       { key: "training-overview", label: "Visão geral", href: "/treinos", module: null },
       { key: "training-list", label: "Treinos", href: "/treinos/lista", module: null },
     ],
+  },
+  // Saúde: Recuperação (spec 147): sono, HRV, repouso, Body Battery e estresse que vêm da Garmin.
+  {
+    key: "recovery",
+    label: "Recuperação",
+    group: "Saúde",
+    module: "RECOVERY",
+    pages: [{ key: "recovery", label: "Recuperação", href: "/recuperacao", module: null }],
   },
   // Ferramentas (spec 114): calculadoras que não guardam os dados de uma área. Opcional como as demais (spec 121).
   {

@@ -6,7 +6,8 @@ import { parseAsString, useQueryState } from "nuqs";
 import { FooterValue, SortButton, tableHeadRow } from "@/components/product/table-parts";
 import { cn } from "@/lib/utils";
 import type { TrainingView } from "@/modules/training/application/get-training-view";
-import { activityTotals, CATEGORY_LABELS, typeLabel, type TrainingActivityRecord } from "@/modules/training/domain/training";
+import { activityTotals, CATEGORY_LABELS, mainZone, typeLabel, type TrainingActivityRecord } from "@/modules/training/domain/training";
+import { ZoneStrip } from "@/modules/training/ui/heart-zones";
 import { TrainingFilters, useTrainingFilters } from "@/modules/training/ui/training-filters";
 import { CATEGORY_COLORS, formatDate, formatDuration, formatInteger, formatKcal, formatKm } from "@/modules/training/ui/training-format";
 
@@ -24,6 +25,7 @@ const columns = helper.columns([
   helper.accessor((row) => row.distanceMeters ?? undefined, { id: "distancia", header: "Distância", sortUndefined: "last" }),
   helper.accessor((row) => row.kcal ?? undefined, { id: "calorias", header: "Calorias", sortUndefined: "last" }),
   helper.accessor((row) => row.avgHeartRate ?? undefined, { id: "fc", header: "FC média / máx", sortUndefined: "last" }),
+  helper.accessor((row) => mainZone(row.zoneSeconds) ?? undefined, { id: "zona", header: "Zona principal", sortUndefined: "last" }),
 ]);
 
 const LEFT_COLUMNS: ReadonlySet<string> = new Set(["data", "treino", "categoria"]);
@@ -93,8 +95,11 @@ export function TrainingList({ view }: { view: TrainingView }) {
                   <NumberCell>{formatDuration(row.durationSeconds)}</NumberCell>
                   <NumberCell>{dash(row.distanceMeters, formatKm)}</NumberCell>
                   <NumberCell>{dash(row.kcal, formatKcal)}</NumberCell>
-                  <NumberCell className="pr-6">
+                  <NumberCell>
                     {dash(row.avgHeartRate, formatInteger)} <span className="text-muted-foreground">/ {dash(row.maxHeartRate, formatInteger)}</span>
+                  </NumberCell>
+                  <NumberCell className="pr-6">
+                    <ZoneStrip zones={row.zoneSeconds} />
                   </NumberCell>
                 </tr>
               ))}
@@ -114,6 +119,7 @@ export function TrainingList({ view }: { view: TrainingView }) {
                 <span className="mt-1 block text-xs text-muted-foreground">
                   {formatDate(row.date)} {row.time} · {formatDuration(row.durationSeconds)}
                   {row.distanceMeters ? ` · ${formatKm(row.distanceMeters)}` : ""}
+                  {mainZone(row.zoneSeconds) === null ? "" : ` · Zona ${mainZone(row.zoneSeconds)! + 1}`}
                 </span>
               </span>
               <span className="shrink-0 font-mono text-sm">{dash(row.kcal, formatKcal)}</span>

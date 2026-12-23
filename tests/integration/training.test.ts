@@ -49,6 +49,7 @@ const activity: SourceActivity = {
   kcal: 400,
   avgHeartRate: 110,
   maxHeartRate: 150,
+  zoneSeconds: [600, 1200, 900, 0, 0],
 };
 const source = () =>
   new InMemoryTrainingSource(
@@ -57,6 +58,7 @@ const source = () =>
       { date: "2026-12-21", totalKcal: 900, activeKcal: 100, restingKcal: 800, steps: 100 },
     ],
     [activity],
+    [100, 120, 140, 160, 180],
   );
 const sync = (userId: string, from = source()) => makeSyncTraining({ prisma: scopedPrisma(prisma, userId), source: from, clock: fixedClock(NOW) }).execute();
 
@@ -92,6 +94,8 @@ test("sincronizar de novo altera sem duplicar, mantém o id e não toca em outro
   assert.deepEqual(view.days.map((day) => day.complete), [true, false]);
   assert.equal(view.activities[0].time, "20:30");
   assert.equal(view.diets, null);
+  assert.deepEqual(view.activities[0].zoneSeconds, [600, 1200, 900, 0, 0]);
+  assert.deepEqual(view.zoneFloors, [100, 120, 140, 160, 180]);
 });
 
 test("sem a área, leitura, backup e MCP recusam", { skip: !isolated }, async () => {
@@ -108,15 +112,33 @@ test("o MCP resume as semanas", { skip: !isolated }, async () => {
   assert.equal(weeks.length, 1);
   assert.equal(weeks[0].gasto_kcal_por_dia, 2800);
   assert.equal(weeks[0].treinos, 1);
+
+  const zones = (JSON.parse(reply.text) as { zonas_cardiacas: { limites: string; minutos: number }[] }).zonas_cardiacas;
+  assert.deepEqual([zones[1].limites, zones[1].minutos], ["120 a 139 bpm", 20]);
 });
 
 test("o backup vai e volta exato e recusa campo desconhecido", { skip: !isolated }, async () => {
   const file = JSON.parse(JSON.stringify(await as(owner, () => exportTrainingBackup(new Date(NOW)))));
 
   await scopedPrisma(prisma, owner).trainingActivity.deleteMany();
-  assert.deepEqual((await as(owner, () => previewTrainingBackup(file))).file, { trainingDays: 2, trainingActivities: 1 });
-  assert.deepEqual(await as(owner, () => restoreTrainingBackup(file)), { trainingDays: 2, trainingActivities: 1 });
+  assert.deepEqual((await as(owner, () => previewTrainingBackup(file))).file, { trainingDays: 2, trainingActivities: 1, trainingHeartZones: 1 });
+  assert.deepEqual(await as(owner, () => restoreTrainingBackup(file)), { trainingDays: 2, trainingActivities: 1, trainingHeartZones: 1 });
   assert.deepEqual((await as(owner, () => exportTrainingBackup(new Date(NOW)))).tables, file.tables);
   await assert.rejects(as(owner, () => restoreTrainingBackup({ ...file, extra: 1 })), TrainingBackupValidationError);
   assert.equal(await scopedPrisma(prisma, other).trainingDay.count(), 2);
+});
+
+test("o arquivo da versão 1, de antes das zonas, continua entrando", { skip: !isolated }, async () => {
+  const { tables, ...file } = JSON.parse(JSON.stringify(await as(owner, () => exportTrainingBackup(new Date(NOW)))));
+  const old = {
+    ...file,
+    version: 1,
+    tables: {
+      trainingDays: tables.trainingDays,
+      trainingActivities: tables.trainingActivities.map((row: Record<string, unknown>) => Object.fromEntries(Object.entries(row).filter(([key]) => !key.startsWith("zone")))),
+    },
+  };
+
+  assert.deepEqual(await as(owner, () => restoreTrainingBackup(old)), { trainingDays: 2, trainingActivities: 1, trainingHeartZones: 0 });
+  assert.equal((await as(owner, () => getTrainingView({ now: new Date(NOW) }))).activities[0].zoneSeconds, null);
 });

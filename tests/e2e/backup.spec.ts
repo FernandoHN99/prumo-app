@@ -25,6 +25,7 @@ const AREAS = [
   { key: "health", label: "Saúde", url: "/api/saude/backup", format: "prumo-saude" },
   { key: "diet", label: "Dieta", url: "/api/dieta/backup", format: "prumo-dieta" },
   { key: "training", label: "Treinos", url: "/api/treinos/backup", format: "prumo-treinos" },
+  { key: "recovery", label: "Recuperação", url: "/api/recuperacao/backup", format: "prumo-recuperacao" },
 ] as const;
 
 // As tabelas que a restauração devolve com a mesma quantidade de linhas do arquivo (as outras, como o registro de
@@ -36,7 +37,8 @@ const PRIMARY_TABLES: Record<string, string[]> = {
   health: ["medications", "medicationDoses"],
   // As fotos e os PDFs são arquivos da conta de origem: numa conta nova, voltam só os dados.
   diet: ["dietPlans", "dietMealItems", "dietCheckIns", "dietEvents"],
-  training: ["trainingActivities", "trainingDays"],
+  training: ["trainingActivities", "trainingDays", "trainingHeartZones"],
+  recovery: ["recoveryDays"],
 };
 
 async function downloadArea(page: Page, url: string) {
@@ -147,7 +149,7 @@ test("o histórico de importações fica no card de backup da Configuração, co
   await expect(imports.first()).toContainText("exportado em");
   const children = imports.first().locator("[data-history-area]");
   await expect(children.first()).toBeVisible();
-  await expect(children.first()).toHaveAttribute("data-history-area", /^(investments|familyExpenses|income|health|diet|training)$/);
+  await expect(children.first()).toHaveAttribute("data-history-area", /^(investments|familyExpenses|income|health|diet|training|recovery)$/);
   await expect(children.first()).toContainText(/Investimentos|Gastos familiares|Renda|Saúde|Dieta|Treinos/);
 });
 
@@ -339,6 +341,7 @@ test("importar o arquivo completo numa conta nova restaura só as áreas marcada
   grantArea(email, "saude");
   grantArea(email, "dieta");
   grantArea(email, "treinos");
+  grantArea(email, "recuperacao");
 
   const context = await browser.newContext({ baseURL, storageState: SIGNED_OUT });
   const fresh = await context.newPage();

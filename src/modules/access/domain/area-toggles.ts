@@ -59,6 +59,12 @@ export const AREA_TOGGLES: readonly AreaToggle[] = [
     description: "Gasto de calorias por dia e treinos, vindos do relógio Garmin, para comparar com a dieta.",
   },
   {
+    module: "RECOVERY",
+    label: "Recuperação",
+    group: "Saúde",
+    description: "Sono, HRV, frequência em repouso, Body Battery e estresse, vindos do relógio Garmin.",
+  },
+  {
     module: "CLT_PJ",
     label: "CLT × PJ",
     group: "Ferramentas",

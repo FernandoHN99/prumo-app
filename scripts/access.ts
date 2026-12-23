@@ -8,8 +8,8 @@ import { readUserAccess } from "../src/modules/access/application/module-access"
 // este roteiro serve ao suporte (ligar ou desligar uma área de uma conta) e aos papéis.
 //
 //   pnpm auth:access list
-//   pnpm auth:access grant <e-mail> investimentos | clt-pj | calculadora-dieta | gastos-familiares | recebimentos | previdencia | saude | dieta | treinos | admin
-//   pnpm auth:access revoke <e-mail> investimentos | clt-pj | calculadora-dieta | gastos-familiares | recebimentos | previdencia | saude | dieta | treinos | admin
+//   pnpm auth:access grant <e-mail> investimentos | clt-pj | calculadora-dieta | gastos-familiares | recebimentos | previdencia | saude | dieta | treinos | recuperacao | admin
+//   pnpm auth:access revoke <e-mail> investimentos | clt-pj | calculadora-dieta | gastos-familiares | recebimentos | previdencia | saude | dieta | treinos | recuperacao | admin
 //
 // Com DATABASE_URL de um schema de teste, age só nele.
 
@@ -23,6 +23,7 @@ const MODULES: Record<string, AppModule> = {
   saude: "HEALTH",
   dieta: "DIET",
   treinos: "TRAINING",
+  recuperacao: "RECOVERY",
 };
 const ROLES: Record<string, AppRole> = { admin: "ADMIN" };
 
@@ -47,7 +48,7 @@ async function main() {
   const role = name ? ROLES[name] : undefined;
 
   if ((command !== "grant" && command !== "revoke") || !email || (!area && !role)) {
-    console.error("Uso: auth:access list | auth:access grant|revoke <e-mail> investimentos|clt-pj|gastos-familiares|recebimentos|previdencia|saude|dieta|admin");
+    console.error("Uso: auth:access list | auth:access grant|revoke <e-mail> investimentos|clt-pj|gastos-familiares|recebimentos|previdencia|saude|dieta|treinos|recuperacao|admin");
     process.exitCode = 1;
     return;
   }

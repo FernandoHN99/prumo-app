@@ -1,8 +1,9 @@
 "use client";
 
-import { Bar, BarChart, CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, Line, LineChart, Tooltip, XAxis, YAxis } from "recharts";
 
 import { ChartFrame } from "@/components/product/chart-frame";
+import { axisTick, chartGrid, ChartLegend, tooltipBox, TooltipRow } from "@/components/product/chart-parts";
 import { CATEGORY_LABELS, type TrainingCategory, type TrainingWeek } from "@/modules/training/domain/training";
 import { CATEGORY_COLORS, formatDay, formatDuration, formatInteger, formatKcal, formatSignedKcal } from "@/modules/training/ui/training-format";
 
@@ -16,39 +17,11 @@ export const WEEK_METRICS: { value: WeekMetric; label: string }[] = [
   { value: "sessions", label: "Treinos" },
 ];
 
-const axisTick = { fill: "var(--muted-foreground)", fontSize: 10 };
-const tooltipBox = "min-w-[180px] rounded-xl border border-border bg-card/95 p-3 shadow-lg backdrop-blur";
-const grid = <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 5" strokeOpacity={0.55} />;
 const SPENT_COLOR = "var(--primary)";
 // Azul, e não laranja: laranja e menta se confundem no daltonismo (guia de estilos). A linha também é tracejada.
 const PLANNED_COLOR = "var(--chart-up)";
 
 const formatMetric = (metric: WeekMetric, value: number) => (metric === "kcal" ? formatKcal(value) : metric === "seconds" ? formatDuration(value) : formatInteger(value));
-
-function Legend({ items }: { items: { label: string; color: string }[] }) {
-  return (
-    <ul aria-label="Legenda" className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1.5">
-      {items.map((item) => (
-        <li key={item.label} className="flex items-center gap-1.5 text-[length:var(--fs-11)] text-muted-foreground">
-          <span className="size-2.5 rounded-[3px]" style={{ background: item.color }} />
-          {item.label}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function Row({ color, label, value }: { color?: string; label: string; value: string }) {
-  return (
-    <p className="flex items-center justify-between gap-4 text-muted-foreground">
-      <span className="flex items-center gap-1.5">
-        {color ? <span className="size-2 rounded-full" style={{ background: color }} /> : null}
-        {label}
-      </span>
-      <span className="font-mono text-foreground">{value}</span>
-    </p>
-  );
-}
 
 /** Os treinos de cada semana, empilhados por categoria. */
 export function WeeklyTrainingChart({ weeks, categories, metric }: { weeks: TrainingWeek[]; categories: TrainingCategory[]; metric: WeekMetric }) {
@@ -56,7 +29,7 @@ export function WeeklyTrainingChart({ weeks, categories, metric }: { weeks: Trai
 
   return (
     <div data-testid="training-weekly-chart">
-      <Legend items={categories.map((category) => ({ label: CATEGORY_LABELS[category], color: CATEGORY_COLORS[category] }))} />
+      <ChartLegend items={categories.map((category) => ({ label: CATEGORY_LABELS[category], color: CATEGORY_COLORS[category] }))} />
       <ChartFrame className="h-[260px]">
         <BarChart data={rows} margin={{ top: 8, right: 4, bottom: 0, left: 4 }}>
           <XAxis axisLine={false} tickLine={false} dataKey="start" tickFormatter={formatDay} tick={axisTick} minTickGap={8} />
@@ -70,7 +43,7 @@ export function WeeklyTrainingChart({ weeks, categories, metric }: { weeks: Trai
             // O tempo anda de hora em hora cheia, para os rótulos não se repetirem.
             {...(metric === "seconds" ? { ticks: hourTicks(weeks) } : {})}
           />
-          {grid}
+          {chartGrid}
           <Tooltip
             cursor={{ fill: "oklch(1 0 0 / 0.04)" }}
             content={({ active, label }) => {
@@ -83,9 +56,9 @@ export function WeeklyTrainingChart({ weeks, categories, metric }: { weeks: Trai
                     {categories
                       .filter((category) => week.byCategory[category].sessions > 0)
                       .map((category) => (
-                        <Row key={category} color={CATEGORY_COLORS[category]} label={CATEGORY_LABELS[category]} value={formatMetric(metric, week.byCategory[category][metric])} />
+                        <TooltipRow key={category} color={CATEGORY_COLORS[category]} label={CATEGORY_LABELS[category]} value={formatMetric(metric, week.byCategory[category][metric])} />
                       ))}
-                    <Row label="Total" value={formatMetric(metric, categories.reduce((total, category) => total + week.byCategory[category][metric], 0))} />
+                    <TooltipRow label="Total" value={formatMetric(metric, categories.reduce((total, category) => total + week.byCategory[category][metric], 0))} />
                   </div>
                 </div>
               );
@@ -154,12 +127,12 @@ export function ExpenditureChart({ weeks, showPlanned }: { weeks: TrainingWeek[]
 
   return (
     <div data-testid="training-expenditure-chart">
-      <Legend items={series} />
+      <ChartLegend items={series} />
       <ChartFrame className="h-[260px]">
         <LineChart data={weeks} margin={{ top: 8, right: 8, bottom: 0, left: 4 }}>
           <XAxis axisLine={false} tickLine={false} dataKey="start" tickFormatter={formatDay} tick={axisTick} minTickGap={8} />
           <YAxis axisLine={false} tickLine={false} width={44} tick={axisTick} tickFormatter={formatInteger} ticks={ticks} domain={[ticks[0], ticks[ticks.length - 1]]} />
-          {grid}
+          {chartGrid}
           <Tooltip
             content={({ active, label }) => {
               const week = weeks.find((candidate) => candidate.start === label);
@@ -168,12 +141,12 @@ export function ExpenditureChart({ weeks, showPlanned }: { weeks: TrainingWeek[]
                 <div className={tooltipBox}>
                   <p className="text-[length:var(--fs-11)] font-medium">Semana de {formatDay(week.start)}</p>
                   <div className="mt-2 space-y-1 text-[length:var(--fs-10)]">
-                    <Row color={SPENT_COLOR} label="Gasto por dia" value={formatKcal(week.totalKcalPerDay)} />
-                    <Row label="Dias completos" value={formatInteger(week.completeDays)} />
+                    <TooltipRow color={SPENT_COLOR} label="Gasto por dia" value={formatKcal(week.totalKcalPerDay)} />
+                    <TooltipRow label="Dias completos" value={formatInteger(week.completeDays)} />
                     {planned && week.plannedKcalPerDay !== null ? (
                       <>
-                        <Row color={PLANNED_COLOR} label="Dieta por dia" value={formatKcal(week.plannedKcalPerDay)} />
-                        <Row label="Saldo estimado" value={formatSignedKcal(week.plannedKcalPerDay - week.spentOnPlannedDays!)} />
+                        <TooltipRow color={PLANNED_COLOR} label="Dieta por dia" value={formatKcal(week.plannedKcalPerDay)} />
+                        <TooltipRow label="Saldo estimado" value={formatSignedKcal(week.plannedKcalPerDay - week.spentOnPlannedDays!)} />
                       </>
                     ) : null}
                   </div>

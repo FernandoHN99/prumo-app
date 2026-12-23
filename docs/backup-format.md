@@ -397,11 +397,19 @@ O formato e a versão de cada área não mudam. Uma área nova com arquivos entr
 
 ## Treinos: arquivo próprio
 
-Desde a [spec 144](../.ai/specs/144-health-training-garmin.md), os Treinos têm o arquivo `prumo-treinos`, versão 1, e entram no arquivo completo
+Desde a [spec 144](../.ai/specs/144-health-training-garmin.md), os Treinos têm o arquivo `prumo-treinos`, versão 2, e entram no arquivo completo
 (`BACKUP_AREAS`, área `training`):
 
 - código em `src/modules/training/domain/training-backup-format.ts` e `application/training-backup.ts`; rotas `GET /api/treinos/backup` e
   `POST /api/treinos/backup/restore` (`mode: "check" | "apply"`), só com a área ligada;
-- tabelas: `trainingDays` e `trainingActivities`, sem id e sem `userId` (a identidade é o dia e o id da atividade na Garmin);
+- tabelas: `trainingDays`, `trainingActivities` (com os segundos em cada zona cardíaca) e `trainingHeartZones`, sem id e sem `userId` (a identidade é o dia e o id da atividade na Garmin);
 - conferência estrita, inteira antes de gravar; restaurar substitui só os Treinos do usuário, numa transação;
+- a versão 1, de antes das zonas ([spec 147](../.ai/specs/147-health-recovery-and-heart-zones.md)), continua entrando, com elas vazias até a próxima sincronização;
 - uma mudança nas tabelas `training_*` segue o roteiro acima, com `TRAINING_BACKUP_VERSION`.
+
+## Recuperação: arquivo próprio
+
+Desde a [spec 147](../.ai/specs/147-health-recovery-and-heart-zones.md), a Recuperação tem o arquivo `prumo-recuperacao`, versão 1, e entra no arquivo
+completo (`BACKUP_AREAS`, área `recovery`), nos moldes de Treinos: a tabela `recoveryDays`, sem id e sem `userId`; código em
+`src/modules/recovery/domain/recovery-backup-format.ts` e `application/recovery-backup.ts`; rotas `GET /api/recuperacao/backup` e
+`POST /api/recuperacao/backup/restore`. Uma mudança em `recovery_days` sobe `RECOVERY_BACKUP_VERSION`.
