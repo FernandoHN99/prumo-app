@@ -11,6 +11,7 @@ import {
 import { createConfirmationCode, readConfirmationCode } from "@/modules/mcp/domain/confirmation";
 import { QueryError } from "@/modules/mcp/domain/query";
 import { READ_SCOPE, scopeAllows, WRITE_SCOPE } from "@/modules/mcp/domain/tokens";
+import { attachmentFormat } from "@/modules/mcp/application/file-kit";
 import type { McpPrincipal } from "@/modules/mcp/application/oauth";
 import { TOOLS } from "@/modules/mcp/application/registry";
 import { ModuleAccessError } from "@/modules/access/application/module-access";
@@ -151,6 +152,8 @@ function textResult(text: string, isError = false) {
 async function callTool(tool: ToolDefinition, rawArguments: unknown, principal: McpPrincipal) {
   const started = Date.now();
   const writes = isWriteTool(tool);
+  // Um anexo que chega fora do formato conta como "não veio" (spec 146): sem isto, o log não diz o que o cliente mandou.
+  const files = tool.fileParams?.map((name) => attachmentFormat((rawArguments as Record<string, unknown> | null | undefined)?.[name]));
   // Auditoria (spec 111): uma linha por chamada, com a conexão, a ferramenta e o resultado; nunca os valores.
   const log = (extra: Record<string, unknown>) =>
     console.info(
@@ -159,6 +162,7 @@ async function callTool(tool: ToolDefinition, rawArguments: unknown, principal: 
         conexao: principal.connectionId,
         ferramenta: tool.name,
         acesso: writes ? "escrita" : "leitura",
+        ...(files ? { anexo: files.join(",") } : {}),
         ms: Date.now() - started,
         ...extra,
       }),

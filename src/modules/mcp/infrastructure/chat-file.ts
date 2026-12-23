@@ -5,7 +5,40 @@ import { ToolInputError } from "@/modules/mcp/application/tool-kit";
 // redirecionamento, com tempo e tamanho máximos contados enquanto baixa. Assim a ferramenta não vira um meio de fazer o
 // servidor abrir endereços internos ou de terceiros.
 
-const ALLOWED_HOST = /^(?:[a-z0-9-]+\.)*oaiusercontent\.com$/;
+const OPENAI_HOST = /^(?:[a-z0-9-]+\.)*oaiusercontent\.com$/;
+
+// O ChatGPT também entrega o anexo direto do armazenamento da OpenAI no Azure (visto na produção em 2026-12-23). Qualquer
+// pessoa pode registrar uma conta do Azure com esse começo de nome, então a lista é fechada: as regiões que a OpenAI também
+// publica no domínio dela, em `sdmntpr<região>.oaiusercontent.com` (DNS conferido em 2026-12-23). Uma região nova é
+// recusada e o host aparece no log.
+const AZURE_HOST = /^oaisdmntpr([a-z0-9]+)\.blob\.core\.windows\.net$/;
+const AZURE_REGIONS: ReadonlySet<string> = new Set([
+  "australiaeast",
+  "brazilsouth",
+  "centralindia",
+  "centralus",
+  "denmarkeast",
+  "eastus",
+  "eastus2",
+  "italynorth",
+  "japaneast",
+  "koreacentral",
+  "northcentralus",
+  "northeurope",
+  "nznorth",
+  "polandcentral",
+  "southcentralus",
+  "southeastus3",
+  "ukwest",
+  "westcentralus",
+  "westus",
+  "westus2",
+  "westus3",
+  "westus3x01",
+]);
+
+const isOpenAiHost = (host: string) => OPENAI_HOST.test(host) || AZURE_REGIONS.has(AZURE_HOST.exec(host)?.[1] ?? "");
+
 const TIMEOUT_MS = 25_000;
 
 export function isChatFileUrl(value: string): boolean {
@@ -14,7 +47,7 @@ export function isChatFileUrl(value: string): boolean {
   }
 
   const url = new URL(value);
-  return url.protocol === "https:" && url.port === "" && url.username === "" && url.password === "" && ALLOWED_HOST.test(url.hostname);
+  return url.protocol === "https:" && url.port === "" && url.username === "" && url.password === "" && isOpenAiHost(url.hostname);
 }
 
 export async function downloadChatFile(address: string, maxBytes: number): Promise<Uint8Array> {
